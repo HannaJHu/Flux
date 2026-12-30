@@ -17,6 +17,7 @@ export class Limits {
   async fetch(request) {
     const { op, keys, id, data } = await request.json();
     if (op === 'take') {
+      if (!(await this.s.getAlarm())) await this.s.setAlarm(Date.now() + 864e5); // clears old visitor codes a day later
       const now = await Promise.all(keys.map(async (k) => (await this.s.get(k.name)) ?? 0));
       const full = keys.findIndex((k, i) => now[i] + k.cost > k.max);
       if (full >= 0) return json({ ok: false, which: keys[full].kind });

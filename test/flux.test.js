@@ -111,3 +111,10 @@ test('A close look makes the search words exact, and a failed look keeps the fir
   assert.equal(await go('{"brand":"Hoka","query":"white running shoes thick sole","short":"white running shoes"}'), 'Hoka white running shoes thick sole');
   assert.equal(await go('sorry'), 'white shoes');
 });
+test('Visitor codes from other days are cleared, and today stays', async () => {
+  const env = mockEnv({ Limits }), day = new Date().toISOString().slice(0, 10);
+  let set; const s = { get: async (k) => env.store.get(k), put: async (k, v) => void env.store.set(k, v), delete: async (k) => env.store.delete(k), list: async () => new Map(env.store), getAlarm: async () => null, setAlarm: async (t) => { set = t; } };
+  const l = new Limits({ storage: s }); env.store.set('ai:2020-01-01:abc', 3);
+  await l.fetch(new Request('https://limits/', { method: 'POST', body: JSON.stringify({ op: 'take', keys: [{ name: `ai:${day}:abc`, cost: 1, max: 5, kind: 'me' }] }) }));
+  assert.ok(set > Date.now()); await l.alarm(); assert.deepEqual([...env.store.keys()], [`ai:${day}:abc`]);
+});

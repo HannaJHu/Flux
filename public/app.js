@@ -133,7 +133,15 @@ const pages = {
     return top() + `<h1>You</h1><h2 style="margin-top:0">Size</h2><div class="chips">${SIZES.map((s) => `<button class="chip" data-size="${s}" aria-pressed="${me.size === s}">${s}</button>`).join('')}</div>
     <h2>Address</h2><p class="mu">Saved only on this phone. Never type a card number here.</p><form id="addr">${f.map(([k, l, t, c]) => `<label>${l}<input class="field" name="${k}" type="${t}" autocomplete="${c}" maxlength="120" value="${esc(me.address[k])}"></label>`).join('')}
     <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" name="fill" style="width:24px;height:24px" ${me.address.fill ? 'checked' : ''}>Send my address to the store when I tap Check out</label><button class="btn pri">Save</button></form>
-    <h2>Your data</h2><button class="btn sec" data-do="wipe">Clear my data</button>`;
+    <h2>Your data</h2><button class="btn sec" data-do="wipe">Clear my data</button><p><a href="#about">How flux works, privacy and money</a></p>`;
+  },
+  about() {
+    const s = [['What flux does', 'Show flux a screenshot, take a picture, or describe something. It names each piece, searches shops for similar items, and checks prices and stock where the store allows it. You buy on the store\'s own page. flux never takes your payment.'],
+      ['Your photo', 'Your photo goes to an AI on Cloudflare that names the clothes. A cut-out of each piece goes to Shopify\'s product search. If you tap the wider search, the cut-out also goes to Google image search through a service called Apify, and flux deletes its copy when that search ends, or after about 5 minutes at most. flux does not save your full photo. Other people can be in a photo, so ask before you take one of someone.'],
+      ['Your details', 'Your size, favorite shops, bag and address stay on this phone. Your size goes with each search so flux can check stock. Your address goes to a store only if you turn that on and tap Check out. To keep daily limits fair, flux keeps a scrambled code made from your internet address, and clears old ones.'],
+      ['How flux makes money', 'Today it makes none. Later, a store may pay flux a small commission when you buy through a link. If that starts, flux will say so next to those links.'],
+      ['Mistakes', 'AI gets things wrong. Matches are similar items unless you confirm them yourself, so check the photos, price and size at the store. Store names and logos belong to their owners, and flux is not run by them.']];
+    return top() + `<h1>How flux works</h1>${s.map(([h, t]) => `<h2>${h}</h2><p>${t}</p>`).join('')}`;
   },
 };
 
@@ -191,7 +199,7 @@ async function fresh() {
 }
 
 function draw() {
-  const p = (location.hash.slice(1) || 'home').replace('describe', 'chat'), name = !me.ready && !['setup', 'shops'].includes(p) ? 'setup' : pages[p] ? p : 'home';
+  const p = (location.hash.slice(1) || 'home').replace('describe', 'chat'), name = !me.ready && !['setup', 'shops', 'about'].includes(p) ? 'setup' : pages[p] ? p : 'home';
   app.className = ''; app.innerHTML = pages[name]();
   const t = $('#tabs'); t.hidden = !me.ready;
   t.innerHTML = [['home', 'Home', I.home], ['chat', 'Chat', I.pen], ['bag', `Bag${me.bag.length ? ` (${me.bag.length})` : ''}`, I.bag], ['me', 'You', I.me]].map(([h, n, i]) => `<a href="#${h}" ${h === name ? 'aria-current="page"' : ''}>${i}${n}</a>`).join('');

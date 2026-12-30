@@ -15,7 +15,7 @@ export const shops = [
   { title: 'A shop that will not answer', url: 'https://shop.example.com/item/1', shop: 'Example', price: 140, image: '', listed: true }];
 export function mockEnv(over = {}) {
   const m = new Map();
-  const storage = { get: async (k) => m.get(k), put: async (k, v) => void m.set(k, v), delete: async (k) => m.delete(k), list: async () => new Map(m), setAlarm: async () => {} };
+  const storage = { get: async (k) => m.get(k), put: async (k, v) => void m.set(k, v), delete: async (k) => m.delete(k), list: async () => new Map(m), alarm: null, async getAlarm() { return this.alarm; }, async setAlarm(t) { this.alarm = t; } };
   let limits;
   return {
     AI: { run: async (_, { messages }) => {
