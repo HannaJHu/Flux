@@ -42,7 +42,7 @@ Size, bag and address stay in the browser. flux never asks for a card number.
 
 ## Before it goes live
 
-- Optional, for the wider search: `npx wrangler secret put APIFY_TOKEN`
+- Optional, for TikTok Shop, Shein and photo search (about 4 cents each): `npx wrangler secret put APIFY_TOKEN`
 - Keep Cloudflare on the free plan, or its AI can bill past the free daily amount.
 - Write a privacy policy, and check the terms of the photo search and the right to show store logos.
 

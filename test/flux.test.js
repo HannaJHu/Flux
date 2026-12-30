@@ -62,7 +62,7 @@ test('The wider search says so when it is not connected, and other sites cannot 
 test('A cropped photo is gone after its search', async () => {
   const real = globalThis.fetch; let seen;
   const env = mockEnv({ Limits, MOCK_SEARCH: null, APIFY_TOKEN: 'test' });
-  globalThis.fetch = async (u, o) => { seen = JSON.parse(o.body).images[0]; assert.equal((await worker.fetch(new Request(seen), env)).status, 200); return Response.json([{ visual_matches: [] }]); };
+  globalThis.fetch = async (u, o) => { if (!String(u).includes('google-lens')) return Response.json([]); seen = JSON.parse(o.body).images[0]; assert.equal((await worker.fetch(new Request(seen), env)).status, 200); return Response.json([{ visual_matches: [] }]); };
   try { assert.equal((await post('search', { image: img, deep: true }, env)).status, 200); } finally { globalThis.fetch = real; }
   assert.equal((await worker.fetch(new Request(seen), env)).status, 404);
 });
@@ -91,4 +91,23 @@ test('Chat remembers what you asked for before', async () => {
   let seen; const env = mockEnv({ Limits, AI: { run: async (_, { messages }) => { seen = messages[0].content; return { response: '{"query":"long white trench","summary":"A long trench","questions":[{"q":"x","choices":["a","b"]}]}' }; } } });
   const r = await (await post('describe', { text: 'longer', before: 'An off-white trench coat' }, env)).json();
   assert.match(seen, /off-white trench coat/); assert.match(seen, /longer/); assert.equal(r.questions.length, 0);
+});
+test('A brand the AI can read goes into the search words', () => {
+  const q = (r) => tidyItems({ items: [{ name: 'white sneakers', box: [0, 0, 500, 500], ...r }] })[0].query;
+  assert.equal(q({ brand: 'Hoka', query: 'white running sneakers' }), 'Hoka white running sneakers');
+  assert.equal(q({ brand: 'Hoka', query: 'white HOKA sneakers' }), 'white HOKA sneakers');
+  assert.equal(q({ brand: 'unknown', query: 'white sneakers' }), 'white sneakers');
+});
+test('TikTok Shop and Shein results keep their links and are never called in stock for sure', async () => {
+  const real = globalThis.fetch, tt = 'https://shop.tiktok.com/us/pdp/halter/17', sh = 'https://us.shein.com/Halter-p-1.html';
+  globalThis.fetch = async (u) => (String(u).includes('tiktok') ? Response.json([{ name: 'Halter', price: '$1,026.56', originalPrice: 1100, productUrl: tt }]) : String(u).includes('shein') ? Response.json([{ name: 'Top', url: sh, inStock: true, price: { usdCurrent: 9, original: 12, currency: 'USD' } }]) : reply(500)());
+  try {
+    const { results: r } = await (await post('search', { query: 'halter', deep: true }, mockEnv({ Limits, MOCK_SEARCH: null, APIFY_TOKEN: 'x' }))).json();
+    assert.deepEqual(r.map((i) => [i.url, i.price, i.was, i.stock]), [[tt, 1026.56, 1100, 'check'], [sh, 9, 12, 'check']]);
+  } finally { globalThis.fetch = real; }
+});
+test('A close look makes the search words exact, and a failed look keeps the first words', async () => {
+  const go = async (content) => (await (await post('search', { query: 'white shoes', image: img, look: true }, mockEnv({ Limits, AI: { run: async () => ({ response: content }) } }))).json()).query;
+  assert.equal(await go('{"brand":"Hoka","query":"white running shoes thick sole","short":"white running shoes"}'), 'Hoka white running shoes thick sole');
+  assert.equal(await go('sorry'), 'white shoes');
 });

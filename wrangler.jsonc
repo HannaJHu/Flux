@@ -8,5 +8,5 @@
   "durable_objects": { "bindings": [{ "name": "LIMITS", "class_name": "Limits" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Limits"] }],
   // Hard stops, so the free plans cannot run over.
-  "vars": { "SHOPS_PER_DAY": "2000", "SHOPS_PER_PERSON": "60", "AI_PER_DAY": "700", "AI_PER_PERSON": "30", "SEARCH_PER_DAY": "25", "SEARCH_PER_PERSON": "5", "SEARCH_PER_MONTH": "700" }
+  "vars": { "SHOPS_PER_DAY": "2000", "SHOPS_PER_PERSON": "60", "AI_PER_DAY": "700", "AI_PER_PERSON": "80", "SEARCH_PER_DAY": "25", "SEARCH_PER_PERSON": "5", "SEARCH_PER_MONTH": "120" }
 }

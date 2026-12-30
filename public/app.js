@@ -5,7 +5,7 @@ const money = (n) => (n == null ? 'Price on store page' : '$' + (Number.isIntege
 const link = (u) => { try { const x = new URL(u); return x.protocol === 'https:' ? x.href : '#'; } catch { return '#'; } };
 const icon = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const I = {
-  cam: icon('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.4"/>'), pen: icon('<path d="M4 20l1-5L16 4l4 4L9 19z"/>'),
+  pic: icon('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.6"/><path d="M4.5 17l4.5-4 3 2.5 3.5-3.5 4 4"/>'), cam: icon('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.4"/>'), pen: icon('<path d="M4 20l1-5L16 4l4 4L9 19z"/>'),
   back: icon('<path d="M15 5l-7 7 7 7"/>'), home: icon('<path d="M4 11l8-7 8 7v9H4z"/>'), bag: icon('<path d="M5 8h14l1 12H4zM9 8a3 3 0 0 1 6 0"/>'),
   me: icon('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'), tick: icon('<path d="M5 12l5 5 9-10"/>'),
 };
@@ -88,7 +88,7 @@ const pages = {
   },
   home() {
     return `<div class="hero" id="hero"><div class="bar"><span class="logo" role="img" aria-label="flux">fx</span>${seg()}</div>
-    <div><h1><span>Saw it.</span> <span>Want it.</span> <span>Find it.</span></h1><div class="two"><button class="btn pri" data-do="photo">${I.cam}Add a screenshot</button><a class="btn sec" href="#chat">${I.pen}Describe it</a></div></div></div>
+    <div><h1><span>Saw it.</span> <span>Want it.</span> <span>Find it.</span></h1><div class="two"><button class="btn pri" data-do="photo">${I.pic}Screenshot</button><button class="btn pri" data-do="snap">${I.cam}Take picture</button><a class="btn sec" href="#chat">${I.pen}Describe it</a></div></div></div>
     <p class="note mu">We send your photo to an AI and a shop search to find matches. flux deletes its copy after the search.</p>
     <div id="fresh"></div>
     <h2>Shops</h2><input class="field" id="q" type="search" placeholder="Search shops" aria-label="Search shops"><p class="mu" id="count" style="margin:12px 0" aria-live="polite"></p><div class="shops" id="grid"></div>`;
@@ -121,7 +121,7 @@ const pages = {
     return `<div class="bar"><a class="back" href="#home">${I.back}Home</a><button class="back" data-do="newchat">New chat</button></div><div class="talk" role="log">${chat.turns.map(turn).join('')}${chat.busy ? `<div class="fx"><p class="dots" role="status">${chat.busy}</p></div>` : ''}</div><div class="stick">${box('Try "longer"')}</div>`;
   },
   bag() {
-    if (!me.bag.length) return top() + `<h1>Your bag is empty</h1><p>Save things you find and they will wait here.</p><button class="btn pri" data-do="photo">${I.cam}Add a screenshot</button>`;
+    if (!me.bag.length) return top() + `<h1>Your bag is empty</h1><p>Save things you find and they will wait here.</p><button class="btn pri" data-do="photo">${I.pic}Add a screenshot</button>`;
     const by = Object.groupBy ? Object.groupBy(me.bag, (i) => i.shop) : me.bag.reduce((o, i) => ((o[i.shop] ??= []).push(i), o), {});
     const sum = me.bag.reduce((a, i) => a + (+i.price || 0), 0), a = me.address, has = a.address1 && a.zip;
     return top() + `<h1>Your bag</h1>${Object.entries(by).map(([s, l]) => `<h2>${esc(s)}</h2>${l.map((i) => `<div class="row"><img src="${link(i.image)}" alt=""><div><b>${esc(i.title)}</b>${money(i.price)}${i.size ? `, size ${esc(i.size)}` : ''}${i.gone ? '<br><b>No longer in the store</b>' : i.stock === 'out' ? '<br><b>Sold out in your size</b>' : ''}${past(i)}<button class="back" data-drop="${esc(i.url)}">Remove</button></div></div>`).join('')}<a class="btn pri" target="_blank" rel="noopener noreferrer" href="${checkout(l)}">Check out at ${esc(s)}</a>`).join('')}
@@ -151,14 +151,20 @@ function card(i, rank, all = []) {
   <span class="st ${i.stock}">${ST[i.stock]}</span><p class="note">${esc(i.note)}.${when}</p>${worth(i, all)}<div class="sale"><b>${esc(i.sale.title)}</b>${esc(i.sale.why)}${moved}</div>
   <div class="two"><a class="btn pri" target="_blank" rel="noopener noreferrer" href="${link(i.url)}">Open tab</a><button class="btn sec" data-save="${esc(i.url)}">${saved ? 'Saved' : 'Add to bag'}</button></div></div></article>`;
 }
+// TikTok Shop and Shein have no free search for apps, so these open their own search with the words filled in.
+function elsewhere(q) {
+  q = q || '';
+  const w = encodeURIComponent(`${me.gender === 'men' && !/\bmen/i.test(q) ? 'men ' : ''}${q}`.slice(0, 90)), out = (n, u) => `<a class="btn sec" target="_blank" rel="noopener noreferrer" href="${u}">${n}</a>`;
+  return `<h2>Look on your other favorites</h2><div class="two">${out('TikTok Shop', `https://www.tiktok.com/search?q=${w}`)}${out('Shein', `https://us.shein.com/pdsearch/${w}/`)}</div><p class="note mu">These open their own search. On TikTok, tap the Shop tab. flux cannot check their stock or prices yet.</p>`;
+}
 function results(t) {
-  const { results: r, best: b } = t.data; if (!r.length) return err('No shop had a good match with a working link.', 'search');
+  const { results: r, best: b } = t.data; if (!r.length) return err('No shop had a good match with a working link.', 'search') + elsewhere(t.short || t.query);
   const names = [['closest', 'Closest'], ['cheapest', 'Cheapest'], ['priciest', 'Most expensive'], ['other', 'Another option']], shown = new Map();
   for (const [k, n] of names) if (b[k]) shown.set(b[k], shown.has(b[k]) ? `${shown.get(b[k])} and ${n.toLowerCase()}` : n);
   const mine = (i) => me.shops.some((s) => i.shop.toLowerCase().includes(s.toLowerCase()));
   const rest = r.filter((i) => !shown.has(i.url)).sort((x, y) => (x.stock === 'out') - (y.stock === 'out') || mine(y) - mine(x));
   return `<div class="row"><img src="${t.thumb || link(r[0].image)}" alt=""><div><b>${esc(t.name)}</b><span class="mu">${r.length} matches. These look similar. Check the photos before you buy.</span></div></div>
-  ${[...shown].map(([u, n]) => card(r.find((i) => i.url === u), n, r)).join('')}${rest.length ? `<h2>More matches</h2>${rest.map((i) => card(i, '', r)).join('')}` : ''}${deepOn && !t.deep ? '<h2>Not quite it?</h2><button class="btn sec" data-do="deep">Search more stores with Google</button><p class="note mu">Slower. You get 5 of these a day.</p>' : ''}`;
+  ${[...shown].map(([u, n]) => card(r.find((i) => i.url === u), n, r)).join('')}${elsewhere(t.short || t.query)}${rest.length ? `<h2>More matches</h2>${rest.map((i) => card(i, '', r)).join('')}` : ''}${deepOn && !t.deep ? '<h2>Not quite it?</h2><button class="btn sec" data-do="deep">Search TikTok Shop, Shein and by photo</button><p class="note mu">Takes up to a minute. You get 5 of these a day.</p>' : ''}`;
 }
 // Shopify stores have a public link that opens a cart with the right size already in it.
 function checkout(list) {
@@ -198,7 +204,7 @@ async function shrink(file) {
   const u = URL.createObjectURL(file);
   try {
     const im = new Image(); im.src = u; await im.decode();
-    const k = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+    const k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
     c.width = im.naturalWidth * k; c.height = im.naturalHeight * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
     return c;
   } finally { URL.revokeObjectURL(u); }
@@ -209,7 +215,7 @@ function cut(c, b, max) {
 }
 async function read(file) {
   let c; try { c = await shrink(file); } catch { return toast('That file could not be opened. Try a JPG or PNG.'); }
-  look = { canvas: c, image: c.toDataURL('image/jpeg', 0.85) }; go('photo'); await split();
+  look = { canvas: c, image: cut(c, [0, 0, 1, 1], 1280) }; go('photo'); await split();
 }
 async function split() {
   const l = look; l.error = null; redraw('photo');
@@ -219,7 +225,7 @@ async function split() {
 async function find(t) {
   if (t.state === 'busy') return; t.state = 'busy'; redraw('results');
   try {
-    t.data = await api('search', { query: t.query, image: t.crop, max: t.max, deep: t.deep, size: me.size, gender: me.gender }); t.state = 'done';
+    t.data = await api('search', { query: t.query, short: t.short, name: t.name, look: !!t.crop && !t.looked, image: t.crop, max: t.max, deep: t.deep, size: me.size, gender: me.gender }); t.state = 'done'; t.looked = true; t.query = t.data.query || t.query; t.short = t.data.short;
     const d = new Date().toLocaleDateString([], { month: 'short', day: 'numeric' });
     for (const i of t.data.results) if (i.price && !me.seen[i.url]) me.seen[i.url] = { p: i.price, d };
     me.seen = Object.fromEntries(Object.entries(me.seen).slice(-300)); save();
@@ -261,10 +267,10 @@ function turn(t, n) {
   }
   return `<div class="fx"><p>${esc(t.text)}</p>${more}</div>`;
 }
-const box = (hint = 'Describe it, or add a photo') => `<form class="ask"><textarea name="say" rows="1" maxlength="400" placeholder="${esc(hint)}" aria-label="Tell flux what you want"></textarea><button type="button" data-do="photo" aria-label="Add a photo">${I.cam}</button><button class="send" aria-label="Send">${icon('<path d="M12 19V5M6 11l6-6 6 6"/>')}</button></form>`;
+const box = (hint = 'Describe it, or add a photo') => `<form class="ask"><textarea name="say" rows="1" maxlength="400" placeholder="${esc(hint)}" aria-label="Tell flux what you want"></textarea><button type="button" data-do="photo" aria-label="Add a photo">${I.pic}</button><button class="send" aria-label="Send">${icon('<path d="M12 19V5M6 11l6-6 6 6"/>')}</button></form>`;
 
 const acts = {
-  photo: () => $('#file').click(), again: split,
+  photo: () => $('#file').click(), snap: () => $('#snap').click(), again: split,
   setup2: () => (me.gender && me.size ? go('shops') : toast('Pick who you shop for and your size.')),
   ready: () => { me.ready = true; save(); go('home'); },
   all: () => { look.picked = look.picked.size === look.items.length ? new Set() : new Set(look.items.map((_, k) => k)); draw(); },
@@ -301,7 +307,7 @@ document.addEventListener('submit', (e) => { if (e.target.method === 'dialog') r
   if (e.target.matches('.ask')) { const t = String(f.get('say')).trim(); return t.length < 2 ? toast('Tell me a little more about it.') : say(t); }
   me.address = Object.fromEntries([...f].map(([k, v]) => [k, String(v).trim()])); save(); toast('Saved on this phone.'); });
 document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && e.target.src) e.target.style.visibility = 'hidden'; }, true);
-$('#file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) read(f); });
+for (const id of ['#file', '#snap']) $(id).addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) read(f); });
 document.addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/')); if (f && me.ready) read(f); });
 draw();
 if (me.ready) watchBag();
