@@ -1,0 +1,7 @@
+{
+  "name": "flux",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "node test/dev.js", "test": "node --test test/flux.test.js", "check": "wrangler deploy --dry-run", "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "^4.177.0" }
+}

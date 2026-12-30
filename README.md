@@ -1,2 +1,53 @@
-# Flux
-AI Agent that shops for you from pictures
+# flux
+
+Find the clothes in any photo, then see where to buy them.
+
+1. Add a screenshot. flux finds every piece, even on several people.
+2. Pick one piece, or tap **Find all**.
+3. See the closest, cheapest, most expensive and another option, with a checked link and stock in your size.
+4. Open the store, or save it to your bag and check out on the store's own page.
+
+You can also chat: describe what you want, answer a few quick questions, then say "cheaper" or "longer".
+
+## Try it on a computer
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+Open http://localhost:8787. The AI and shop search are stand-ins there, so some results are made up. The store's own clothes and stock checks are real.
+
+## How it works
+
+| Part | What does it |
+|---|---|
+| Reads photos and chat | Cloudflare Workers AI (`worker/index.js`) |
+| Searches by photo or words | Apify tools that read Google Lens and Google Shopping |
+| Checks links, size and price | Opens the store page. Shopify stores share stock by size |
+| Price history | One dated price list per product. It starts the first day flux sees it |
+| Limits | Daily and monthly caps in `wrangler.jsonc`, so free plans cannot run over |
+
+What the labels mean:
+
+- **In stock for sure**: the store said your size was available when we checked.
+- **Might be in stock**: the page works and is listed as in stock, but we could not check your size.
+- **Check the store**: we could not tell.
+
+Size, bag and address stay in the browser. flux never asks for a card number.
+
+## Before it goes live
+
+- Set the search key: `npx wrangler secret put APIFY_TOKEN`
+- Keep Cloudflare on the free plan, or its AI can bill past the free daily amount.
+- Write a privacy policy, and check the terms of the photo search and the right to show store logos.
+
+## Files
+
+- `public/` the phone app. Colors are at the top of `style.css`.
+- `docs/stores.txt` the store list. Run `python3 docs/make-stores.py` after a change. Logos go in `public/logos/`.
+- `worker/sales.js` past sales, each with a source.
+- `test/` run with `npm test`.

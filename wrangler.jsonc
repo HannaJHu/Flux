@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "flux",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/crop/*"], "not_found_handling": "single-page-application" },
+  "ai": { "binding": "AI" },
+  "durable_objects": { "bindings": [{ "name": "LIMITS", "class_name": "Limits" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Limits"] }],
+  // Hard stops, so the free plans cannot run over.
+  "vars": { "AI_PER_DAY": "700", "AI_PER_PERSON": "30", "SEARCH_PER_DAY": "25", "SEARCH_PER_PERSON": "5", "SEARCH_PER_MONTH": "700" }
+}
