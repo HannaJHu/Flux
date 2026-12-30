@@ -8,6 +8,7 @@ const MODEL = '@cf/google/gemma-4-26b-a4b-it';
 const NOT_SHOPS = /(^|\.)(instagram|pinterest|tiktok|youtube|facebook|reddit|x|twitter|threads|tumblr|lemon8-app|google)\.[a-z.]+$/;
 const FEEDS = { women: ['www.vicicollection.com'], men: [] };
 const HERO = 'https://www.vicicollection.com/products/tawnera-striped-color-block-sweater';
+const WOMEN = [['Coats', "women's wool coat"], ['Dresses', "women's mini dress"], ['Jeans', "women's wide leg jeans"], ['Shoes', "women's boots"], ['Bags', "women's shoulder bag"]];
 const MEN = [['Jackets', "men's jacket"], ['Sweaters', "men's sweater"], ['Jeans', "men's jeans"], ['Shoes', "men's sneakers"]];
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
@@ -407,8 +408,8 @@ async function feed(request) {
       }
     } catch { /* leave this shop out today */ }
   }
-  // No single men's shop shares its list yet, so the men's page uses the shop search. Shopify allows prices to be kept for 10 minutes.
-  if (men) for (const [type, query] of MEN) {
+  // The shop search adds more stores. Shopify allows prices to be kept for 10 minutes.
+  for (const [type, query] of men ? MEN : WOMEN) {
     try { for (const { listed, fresh, ...i } of await catalog(request, { query })) if (i.image && i.price && !out.some((o) => o.title === i.title)) out.push({ ...i, type, url: safeUrl(i.url)?.href ?? i.url }); } catch { /* leave this row out */ }
   }
   let hero = null;
