@@ -1,4 +1,5 @@
 import { STORES } from './stores.js';
+import { pickBest, byLook } from './pick.js';
 const $ = (s, r = document) => r.querySelector(s), app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const money = (n) => (n == null ? 'Price on store page' : '$' + (Number.isInteger(+n) ? n : (+n).toFixed(2)));
@@ -111,7 +112,7 @@ const pages = {
     const tabs = run.tabs.length > 1 ? `<div class="tabsx" role="group" aria-label="Your pieces">${run.tabs.map((x, k) => `<button class="chip" data-tab="${k}" aria-pressed="${k === run.at}">${esc(x.name)}</button>`).join('')}</div>` : '';
     let body;
     if (t.state === 'wait') body = `<div class="load"><h2 class="big">${esc(t.name)}</h2><p>We have not searched for this one yet.</p><button class="btn pri" data-do="search">Search for it</button></div>`;
-    else if (t.state === 'busy') body = load('Looking through shops', t.deep ? 'This can take up to a minute.' : 'We check every link before we show it.');
+    else if (t.state === 'busy') body = load('Looking through shops', t.deep ? 'Now your favorite shops. This can take up to a minute.' : deepOn ? 'Photo search, TikTok Shop, Shein, Amazon and more. About 30 seconds.' : 'We check every link before we show it.');
     else if (t.state === 'bad') body = err(t.error, 'search');
     else body = results(t);
     return top() + tabs + body;
@@ -137,8 +138,8 @@ const pages = {
   },
   about() {
     const s = [['What flux does', 'Show flux a screenshot, take a picture, or describe something. It names each piece, searches shops for similar items, and checks prices and stock where the store allows it. You buy on the store\'s own page. flux never takes your payment.'],
-      ['Your photo', 'Your photo goes to an AI on Cloudflare that names the clothes. A cut-out of each piece goes to Shopify\'s product search. If you tap the wider search, the cut-out also goes to Google image search through a service called Apify, and flux deletes its copy when that search ends, or after about 5 minutes at most. flux does not save your full photo. Other people can be in a photo, so ask before you take one of someone.'],
-      ['Your details', 'Your size, favorite shops, bag and address stay on this phone. Your size goes with each search so flux can check stock. Your address goes to a store only if you turn that on and tap Check out. To keep daily limits fair, flux keeps a scrambled code made from your internet address, and clears old ones.'],
+      ['Your photo', 'Your photo goes to an AI on Cloudflare that names the clothes. A cut-out of each piece goes to Shopify\'s product search. When the wider search is on, the cut-out also goes to Google image search through a service called Apify, and the search words go to TikTok Shop, Shein, Amazon and Google Shopping. flux deletes its copy of the cut-out when that search ends, or after about 5 minutes at most. flux does not save your full photo. Other people can be in a photo, so ask before you take one of someone.'],
+      ['Your details', 'Your size, favorite shops, bag and address stay on this phone. Your size and favorite shops go with each search so flux can check stock and look there first. Your address goes to a store only if you turn that on and tap Check out. To keep daily limits fair, flux keeps a scrambled code made from your internet address, and clears old ones.'],
       ['How flux makes money', 'Today it makes none. Later, a store may pay flux a small commission when you buy through a link. If that starts, flux will say so next to those links.'],
       ['Mistakes', 'AI gets things wrong. Matches are similar items unless you confirm them yourself, so check the photos, price and size at the store. Store names and logos belong to their owners, and flux is not run by them.']];
     return top() + `<h1>How flux works</h1>${s.map(([h, t]) => `<h2>${h}</h2><p>${t}</p>`).join('')}`;
@@ -155,12 +156,13 @@ function worth(i, all) {
 function card(i, rank, all = []) {
   const saved = me.bag.some((b) => b.url === i.url), when = i.checked ? ` Checked at ${new Date(i.checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
   const old = me.seen[i.url], moved = old && i.price && old.p !== i.price ? `<br>You saw it at ${money(old.p)} on ${esc(old.d)}.` : '';
-  return `<article class="card"><div class="ph"><img src="${link(i.image)}" alt="" loading="lazy">${rank ? `<span class="rank">${rank}</span>` : ''}</div><div class="in"><h3>${esc(i.title)}</h3><p class="mu">${esc(i.shop)}</p><p class="p">${money(i.price)} ${i.was ? `<s>${money(i.was)}</s>` : ''}</p>
+  return `<article class="card"><div class="ph"><img src="${link(i.image)}" alt="" loading="lazy">${rank ? `<span class="rank">${rank}</span>` : ''}</div><div class="in">${i.like >= 9 ? '<span class="st sure">Looks almost the same</span>' : i.like >= 7 ? '<span class="st maybe">Close look-alike</span>' : ''}<h3>${esc(i.title)}</h3><p class="mu">${esc(i.shop)}</p><p class="p">${money(i.price)} ${i.was ? `<s>${money(i.was)}</s>` : ''}</p>
   <span class="st ${i.stock}">${ST[i.stock]}</span><p class="note">${esc(i.note)}.${when}</p>${worth(i, all)}<div class="sale"><b>${esc(i.sale.title)}</b>${esc(i.sale.why)}${moved}</div>
   <div class="two"><a class="btn pri" target="_blank" rel="noopener noreferrer" href="${link(i.url)}">Open tab</a><button class="btn sec" data-save="${esc(i.url)}">${saved ? 'Saved' : 'Add to bag'}</button></div></div></article>`;
 }
 // TikTok Shop and Shein have no free search for apps, so these open their own search with the words filled in.
 function elsewhere(q) {
+  if (deepOn) return '';
   q = q || '';
   const w = encodeURIComponent(`${me.gender === 'men' && !/\bmen/i.test(q) ? 'men ' : ''}${q}`.slice(0, 90)), out = (n, u) => `<a class="btn sec" target="_blank" rel="noopener noreferrer" href="${u}">${n}</a>`;
   return `<h2>Look on your other favorites</h2><div class="two">${out('TikTok Shop', `https://www.tiktok.com/search?q=${w}`)}${out('Shein', `https://us.shein.com/pdsearch/${w}/`)}</div><p class="note mu">These open their own search. On TikTok, tap the Shop tab. flux cannot check their stock or prices yet.</p>`;
@@ -169,10 +171,10 @@ function results(t) {
   const { results: r, best: b } = t.data; if (!r.length) return err('No shop had a good match with a working link.', 'search') + elsewhere(t.short || t.query);
   const names = [['closest', 'Closest'], ['cheapest', 'Cheapest'], ['priciest', 'Most expensive'], ['other', 'Another option']], shown = new Map();
   for (const [k, n] of names) if (b[k]) shown.set(b[k], shown.has(b[k]) ? `${shown.get(b[k])} and ${n.toLowerCase()}` : n);
-  const mine = (i) => me.shops.some((s) => i.shop.toLowerCase().includes(s.toLowerCase()));
-  const rest = r.filter((i) => !shown.has(i.url)).sort((x, y) => (x.stock === 'out') - (y.stock === 'out') || mine(y) - mine(x));
-  return `<div class="row"><img src="${t.thumb || link(r[0].image)}" alt=""><div><b>${esc(t.name)}</b><span class="mu">${r.length} matches. These look similar. Check the photos before you buy.</span></div></div>
-  ${[...shown].map(([u, n]) => card(r.find((i) => i.url === u), n, r)).join('')}${elsewhere(t.short || t.query)}${rest.length ? `<h2>More matches</h2>${rest.map((i) => card(i, '', r)).join('')}` : ''}${deepOn && !t.deep ? '<h2>Not quite it?</h2><button class="btn sec" data-do="deep">Search TikTok Shop, Shein and by photo</button><p class="note mu">Takes up to a minute. You get 5 of these a day.</p>' : ''}`;
+  const near = r.length && (r[0].like ?? 9) < 6, mine = (i) => me.shops.some((s) => i.shop.toLowerCase().includes(s.toLowerCase()));
+  const rest = r.filter((i) => !shown.has(i.url)).sort((x, y) => (x.stock === 'out') - (y.stock === 'out') || (y.like ?? 5) - (x.like ?? 5) || mine(y) - mine(x));
+  return `<div class="row"><img src="${t.thumb || link(r[0].image)}" alt=""><div><b>${esc(t.name)}</b><span class="mu">${r.length} matches. ${near ? 'None look very close. Try a clearer photo or describe it.' : 'These look similar. Check the photos before you buy.'}</span></div></div>
+  ${[...shown].map(([u, n]) => card(r.find((i) => i.url === u), n, r)).join('')}${elsewhere(t.short || t.query)}${rest.length ? `<h2>More matches</h2>${rest.map((i) => card(i, '', r)).join('')}` : ''}${deepOn && !t.data.wide ? '<p class="note mu">The wider searches are used up for now, so these come from the free search only.</p>' : ''}`;
 }
 // Shopify stores have a public link that opens a cart with the right size already in it.
 function checkout(list) {
@@ -217,9 +219,9 @@ async function shrink(file) {
     return c;
   } finally { URL.revokeObjectURL(u); }
 }
-function cut(c, b, max) {
+function cut(c, b, max, flip) {
   const p = 0.03, x = Math.max(0, b[0] - p) * c.width, y = Math.max(0, b[1] - p) * c.height, w = Math.min(1, b[2] + p) * c.width - x, h = Math.min(1, b[3] + p) * c.height - y, k = Math.min(max / Math.max(w, h), 2);
-  const o = document.createElement('canvas'); o.width = Math.max(1, w * k); o.height = Math.max(1, h * k); o.getContext('2d').drawImage(c, x, y, w, h, 0, 0, o.width, o.height); return o.toDataURL('image/jpeg', 0.85);
+  const o = document.createElement('canvas'); o.width = Math.max(1, w * k); o.height = Math.max(1, h * k); const g = o.getContext('2d'); if (flip) { g.translate(o.width, 0); g.scale(-1, 1); } g.drawImage(c, x, y, w, h, 0, 0, o.width, o.height); return o.toDataURL('image/jpeg', 0.85);
 }
 async function read(file) {
   let c; try { c = await shrink(file); } catch { return toast('That file could not be opened. Try a JPG or PNG.'); }
@@ -233,7 +235,14 @@ async function split() {
 async function find(t) {
   if (t.state === 'busy') return; t.state = 'busy'; redraw('results');
   try {
-    t.data = await api('search', { query: t.query, short: t.short, name: t.name, look: !!t.crop && !t.looked, image: t.crop, max: t.max, deep: t.deep, size: me.size, gender: me.gender }); t.state = 'done'; t.looked = true; t.query = t.data.query || t.query; t.short = t.data.short;
+    const send = (deep) => api('search', { query: t.query, short: t.short, name: t.name, look: !!t.crop && !t.looked, image: t.crop, flip: t.crop && !t.looked ? t.flip : undefined, max: t.max, deep, shops: STORES.filter((s) => me.shops.includes(s.n)).map(({ n, d }) => ({ n, d })), size: me.size, gender: me.gender });
+    t.deep = false; t.data = await send(false); t.looked = true; t.query = t.data.query || t.query; t.short = t.data.short;
+    // Nothing looks like the same one yet, so ask the favorite shops by name too.
+    if (t.data.wide && t.crop && me.shops.length && !t.data.results.some((i) => i.like >= 9)) {
+      t.deep = true; redraw('results');
+      try { const more = (await send(true)).results, l = byLook([...t.data.results, ...more]); t.data = { ...t.data, results: l, best: pickBest(l) }; } catch { /* keep what we have */ }
+    }
+    t.state = 'done';
     const d = new Date().toLocaleDateString([], { month: 'short', day: 'numeric' });
     for (const i of t.data.results) if (i.price && !me.seen[i.url]) me.seen[i.url] = { p: i.price, d };
     me.seen = Object.fromEntries(Object.entries(me.seen).slice(-300)); save();
@@ -283,12 +292,11 @@ const acts = {
   ready: () => { me.ready = true; save(); go('home'); },
   all: () => { look.picked = look.picked.size === look.items.length ? new Set() : new Set(look.items.map((_, k) => k)); draw(); },
   async find() {
-    run = { at: 0, tabs: [...look.picked].sort((a, b) => a - b).map((k) => { const i = look.items[k]; return { name: i.name, query: i.query, crop: cut(look.canvas, i.box, 900), thumb: i.thumb, state: 'wait' }; }) };
+    run = { at: 0, tabs: [...look.picked].sort((a, b) => a - b).map((k) => { const i = look.items[k]; return { name: i.name, query: i.query, crop: cut(look.canvas, i.box, 900), flip: cut(look.canvas, i.box, 700, true), thumb: i.thumb, state: 'wait' }; }) };
     go('results'); const r = run, q = [...r.tabs]; const work = async () => { while (q.length && run === r) { const t = q.shift(); await find(t); if (/free searches/.test(t.error || '')) q.length = 0; } };
     await Promise.all([work(), work()]);
   },
   search: () => find(run.tabs[run.at]),
-  deep: () => { const t = run.tabs[run.at]; t.deep = true; scrollTo(0, 0); find(t); },
   newchat: () => { chat = freshChat(); draw(); },
   answers: () => { const t = chat.turns.at(-1); say('', t.questions.map((q, k) => ({ q: q.q, a: t.answers[k] || 'No preference' }))); },
   copy: async () => { const a = me.address; try { await navigator.clipboard.writeText([`${a.first_name || ''} ${a.last_name || ''}`.trim(), a.address1, a.address2, `${a.city || ''}, ${a.province || ''} ${a.zip}`].filter(Boolean).join('\n')); toast('Address copied.'); } catch { toast('Your browser did not allow copying.'); } },

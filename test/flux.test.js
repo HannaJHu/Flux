@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import worker, { Limits, tidyItems, readShopify, checkLink, saleAdvice, pickBest, safeUrl, parseJson } from '../worker/index.js';
+import worker, { Limits, tidyItems, readShopify, checkLink, saleAdvice, pickBest, safeUrl, parseJson, judge, shopsToAsk, fromStores, fromAmazon, withDetail } from '../worker/index.js';
 import { mockEnv, items } from './mock.js'; import { STORES } from '../public/stores.js'; import { existsSync } from 'node:fs';
 const post = (p, b, env, h = {}) => worker.fetch(new Request('https://flux.app/api/' + p, { method: 'POST', body: JSON.stringify(b), headers: h }), env);
 const img = 'data:image/png;base64,iVBORw0KGgo=';
@@ -63,7 +63,7 @@ test('A cropped photo is gone after its search', async () => {
   const real = globalThis.fetch; let seen;
   const env = mockEnv({ Limits, MOCK_SEARCH: null, APIFY_TOKEN: 'test' });
   globalThis.fetch = async (u, o) => { if (!String(u).includes('google-lens')) return Response.json([]); seen = JSON.parse(o.body).images[0]; assert.equal((await worker.fetch(new Request(seen), env)).status, 200); return Response.json([{ visual_matches: [] }]); };
-  try { assert.equal((await post('search', { image: img, deep: true }, env)).status, 200); } finally { globalThis.fetch = real; }
+  try { assert.equal((await post('search', { image: img }, env)).status, 200); } finally { globalThis.fetch = real; }
   assert.equal((await worker.fetch(new Request(seen), env)).status, 404);
 });
 test('The store list is big enough and every logo file is there', () => {
@@ -102,13 +102,14 @@ test('TikTok Shop and Shein results keep their links and are never called in sto
   const real = globalThis.fetch, tt = 'https://shop.tiktok.com/us/pdp/halter/17', sh = 'https://us.shein.com/Halter-p-1.html';
   globalThis.fetch = async (u) => (String(u).includes('tiktok') ? Response.json([{ name: 'Halter', price: '$1,026.56', originalPrice: 1100, productUrl: tt }]) : String(u).includes('shein') ? Response.json([{ name: 'Top', url: sh, inStock: true, price: { usdCurrent: 9, original: 12, currency: 'USD' } }]) : reply(500)());
   try {
-    const { results: r } = await (await post('search', { query: 'halter', deep: true }, mockEnv({ Limits, MOCK_SEARCH: null, APIFY_TOKEN: 'x' }))).json();
+    const { results: r } = await (await post('search', { query: 'halter' }, mockEnv({ Limits, MOCK_SEARCH: null, APIFY_TOKEN: 'x' }))).json();
     assert.deepEqual(r.map((i) => [i.url, i.price, i.was, i.stock]), [[tt, 1026.56, 1100, 'check'], [sh, 9, 12, 'check']]);
   } finally { globalThis.fetch = real; }
 });
 test('A close look makes the search words exact, and a failed look keeps the first words', async () => {
   const go = async (content) => (await (await post('search', { query: 'white shoes', image: img, look: true }, mockEnv({ Limits, AI: { run: async () => ({ response: content }) } }))).json()).query;
-  assert.equal(await go('{"brand":"Hoka","query":"white running shoes thick sole","short":"white running shoes"}'), 'Hoka white running shoes thick sole');
+  assert.equal(await go('{"letters":"HOKA","brand":"Hoka","query":"white running shoes thick sole","short":"white running shoes"}'), 'Hoka white running shoes thick sole');
+  assert.equal(await go('{"letters":"","brand":"Axel Arigato","query":"white chunky shoes","short":"white shoes"}'), 'white chunky shoes');
   assert.equal(await go('sorry'), 'white shoes');
 });
 test('Visitor codes from other days are cleared, and today stays', async () => {
@@ -117,4 +118,42 @@ test('Visitor codes from other days are cleared, and today stays', async () => {
   const l = new Limits({ storage: s }); env.store.set('ai:2020-01-01:abc', 3);
   await l.fetch(new Request('https://limits/', { method: 'POST', body: JSON.stringify({ op: 'take', keys: [{ name: `ai:${day}:abc`, cost: 1, max: 5, kind: 'me' }] }) }));
   assert.ok(set > Date.now()); await l.alarm(); assert.deepEqual([...env.store.keys()], [`ai:${day}:abc`]);
+});
+
+test('Look-alikes come first, and wrong things and cheap wrong things do not win', async () => {
+  const env = mockEnv({ Limits, AI: { run: async () => ({ response: '{"scores":{"1":1,"2":9,"3":5}}' }) } }), l = [{ url: 'a', price: 5, shop: 'A' }, { url: 'b', price: 40, shop: 'B' }, { url: 'c', price: 9, shop: 'C' }].map((i) => ({ ...i, image: 'x', stock: 'check' }));
+  const out = await judge(env, new Request('https://flux.app/'), 'top', img, l, async () => img);
+  assert.deepEqual(out.map((i) => i.url), ['b', 'c']); assert.deepEqual(pickBest(out), { closest: 'b', cheapest: 'b', priciest: undefined, other: 'c' });
+  const bad = mockEnv({ Limits, AI: { run: async () => ({ response: '{"scores":"no"}' }) } });
+  assert.equal((await judge(bad, new Request('https://flux.app/'), 'top', img, l, async () => img)).length, 3);
+});
+test('Favorite shops are asked only for what they sell', () => {
+  const n = (what) => shopsToAsk(['Shein', 'American Eagle', 'Hoka', 'Aerie'].map((x) => STORES.find((s) => s.n === x)).concat(null, 'x'), what).map((s) => s.n);
+  assert.deepEqual(n('white running sneakers'), ['Hoka']); assert.deepEqual(n('black leggings'), ['Aerie', 'American Eagle']); assert.deepEqual(n('white jeans'), ['American Eagle', 'Aerie']);
+  const shops = shopsToAsk([{ n: 'Aerie', d: 'aerie.com' }], 'leggings'), row = { title: 'OG Legging', priceNumeric: 13.98, originalPriceNumeric: 35, currency: 'USD', productUrl: '', imageUrl: 'https://a.com/a.webp', condition: 'new' };
+  const got = fromStores([{ ...row, merchant: 'Aerie' }, { ...row, merchant: 'ThredUp' }, { ...row, merchant: 'Aerie', condition: 'used' }], shops);
+  assert.equal(got.length, 1); assert.equal(got[0].was, 35); assert.match(got[0].url, /^https:\/\/www\.google\.com\/search\?udm=28&q=Aerie/);
+  assert.equal(fromAmazon([{ title: 'x', url: 'https://www.amazon.com/dp/1', price: 5, currency: 'GBP' }]).length, 0);
+});
+test('When the paid searches run out, the free search still answers', async () => {
+  const real = globalThis.fetch, asked = []; globalThis.fetch = async (u) => { asked.push(String(u)); return Response.json({ result: { structuredContent: { products: [] } } }); };
+  try { const d = await (await post('search', { query: 'coat' }, mockEnv({ Limits, MOCK_SEARCH: null, APIFY_TOKEN: 'x', SEARCH_PER_MONTH: '0' }))).json(); assert.equal(d.wide, false); assert.ok(asked.length && asked.every((u) => u.includes('shopify'))); } finally { globalThis.fetch = real; }
+});
+test('Connecting needs the secret link, works once, refreshes itself and is not cleaned up', async () => {
+  const env = mockEnv({ Limits, MOCK_SEARCH: null, CONNECT_KEY: 'right' }), get = (p) => worker.fetch(new Request('https://flux.app/api/' + p), env), real = globalThis.fetch; let grant;
+  const deep = async () => (await (await get('status')).json()).deep;
+  assert.equal((await get('connect?key=wrong')).status, 404); assert.equal((await get('connect')).status, 404);
+  globalThis.fetch = async (u, o) => { u = String(u); if (u.endsWith('/token')) { grant = new URLSearchParams(o.body); return Response.json({ access_token: grant.get('grant_type') === 'refresh_token' ? 'new' : 'old', refresh_token: 'r', expires_in: 3600 }); } return Response.json(u.endsWith('/apps') ? { client_id: 'c' } : {}); };
+  try {
+    const go = await get('connect?key=right'), to = new URL(go.headers.get('location')); assert.equal(go.status, 302); assert.equal(to.host, 'console.apify.com');
+    assert.equal((await get('connected?code=1&state=nope')).status, 400); assert.equal(await deep(), false);
+    const state = to.searchParams.get('state'), done = await get('connected?code=1&state=' + state); assert.equal(done.status, 200); assert.ok(!/old|"r"/.test(await done.text()));
+    assert.equal((await get('connected?code=1&state=' + state)).status, 400); assert.equal(await deep(), true); assert.equal((await get('connect?key=right')).status, 200);
+    env.store.get('login:apify').until = Date.now(); assert.equal(await deep(), true); assert.equal(grant.get('grant_type'), 'refresh_token'); assert.equal(env.store.get('login:apify').access, 'new');
+    await new Limits({ storage: { get: async (k) => env.store.get(k), delete: async (k) => env.store.delete(k), list: async () => new Map(env.store) } }).alarm(); assert.ok(env.store.has('login:apify'));
+  } finally { globalThis.fetch = real; }
+});
+test('The detail that sets a piece apart stays in the short name', () => {
+  assert.equal(withDetail('Blue print halter', 'light blue halter with beaded fringe'), 'beaded Blue print halter');
+  assert.equal(withDetail('Cream sherpa pullover', 'cream sherpa half zip'), 'Cream sherpa pullover'); assert.equal(withDetail('', 'beaded'), '');
 });
