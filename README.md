@@ -19,16 +19,17 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:8787. The AI and shop search are stand-ins there, so some results are made up. The store's own clothes and stock checks are real.
+Open http://localhost:8787. The AI is a stand-in there, so it always "sees" the same pieces. The shop search and stock checks are real.
 
 ## How it works
 
 | Part | What does it |
 |---|---|
 | Reads photos and chat | Cloudflare Workers AI (`worker/index.js`) |
-| Searches by photo or words | Apify tools that read Google Lens and Google Shopping |
+| Searches by photo or words | Shopify's free product search. It covers stores that run on Shopify |
+| Wider search, optional | Apify tools that read Google Lens and Google Shopping |
 | Checks links, size and price | Opens the store page. Shopify stores share stock by size |
-| Price history | One dated price list per product. It starts the first day flux sees it |
+| Price history | Saved on the phone, for things in the bag. It starts the day you save them |
 | Limits | Daily and monthly caps in `wrangler.jsonc`, so free plans cannot run over |
 
 What the labels mean:
@@ -41,7 +42,7 @@ Size, bag and address stay in the browser. flux never asks for a card number.
 
 ## Before it goes live
 
-- Set the search key: `npx wrangler secret put APIFY_TOKEN`
+- Optional, for the wider search: `npx wrangler secret put APIFY_TOKEN`
 - Keep Cloudflare on the free plan, or its AI can bill past the free daily amount.
 - Write a privacy policy, and check the terms of the photo search and the right to show store logos.
 

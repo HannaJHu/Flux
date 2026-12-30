@@ -50,37 +50,42 @@ test('Best picks skip sold out things', () => {
   assert.deepEqual(pickBest(l), { closest: 'b', cheapest: 'c', priciest: 'd', other: 'e' }); assert.deepEqual(pickBest([]), {});
 });
 test('The daily limits stop searches', async () => {
-  const me = mockEnv({ Limits, MOCK_SEARCH: async () => [], SEARCH_PER_PERSON: '2' }); const s = [];
+  const me = mockEnv({ Limits, MOCK_SEARCH: async () => [], SHOPS_PER_PERSON: '2' }); const s = [];
   for (let i = 0; i < 3; i++) s.push((await post('search', { query: 'coat' }, me)).status); assert.deepEqual(s, [200, 200, 429]);
-  const app = mockEnv({ Limits, MOCK_SEARCH: async () => [], SEARCH_PER_DAY: '1' });
+  const app = mockEnv({ Limits, MOCK_SEARCH: async () => [], SHOPS_PER_DAY: '1' });
   assert.equal((await post('search', { query: 'coat' }, app, { 'cf-connecting-ip': '1.1.1.1' })).status, 200); assert.equal((await post('search', { query: 'coat' }, app, { 'cf-connecting-ip': '2.2.2.2' })).status, 429);
 });
-test('Search says so when it is not connected, and other sites cannot use it', async () => {
-  assert.equal((await post('search', { query: 'coat' }, mockEnv({ Limits, MOCK_SEARCH: null }))).status, 503);
+test('The wider search says so when it is not connected, and other sites cannot use it', async () => {
+  assert.equal((await post('search', { query: 'coat', deep: true }, mockEnv({ Limits, MOCK_SEARCH: null }))).status, 503);
   assert.equal((await post('search', { query: 'coat' }, mockEnv({ Limits }), { origin: 'https://evil.com' })).status, 403);
 });
 test('A cropped photo is gone after its search', async () => {
   const real = globalThis.fetch; let seen;
   const env = mockEnv({ Limits, MOCK_SEARCH: null, APIFY_TOKEN: 'test' });
   globalThis.fetch = async (u, o) => { seen = JSON.parse(o.body).images[0]; assert.equal((await worker.fetch(new Request(seen), env)).status, 200); return Response.json([{ visual_matches: [] }]); };
-  try { assert.equal((await post('search', { image: img }, env)).status, 200); } finally { globalThis.fetch = real; }
+  try { assert.equal((await post('search', { image: img, deep: true }, env)).status, 200); } finally { globalThis.fetch = real; }
   assert.equal((await worker.fetch(new Request(seen), env)).status, 404);
 });
 test('The store list is big enough and every logo file is there', () => {
   for (const g of ['w', 'm']) assert.ok(STORES.filter((s) => s.g === 'b' || s.g === g).length >= 100);
   assert.equal(new Set(STORES.map((s) => s.n)).size, STORES.length); for (const s of STORES) if (s.l) assert.ok(existsSync(new URL('../public/logos/' + s.l, import.meta.url)));
 });
-test('Price history keeps each change, and the bag check finds a drop', async () => {
-  const env = mockEnv({ Limits }), real = globalThis.fetch, url = 'https://shop.com/products/coat'; let cents = 10000;
-  env.LIMITS = (() => { const m = {}; return { idFromName: (n) => n, get: (n) => ({ fetch: (u, o) => { const s = (m[n] ??= new Map()); return new Limits({ storage: { get: async (k) => structuredClone(s.get(k)), put: async (k, v) => void s.set(k, v), setAlarm: async () => {} } }).fetch(new Request(u, o)); } }) }; })();
-  globalThis.fetch = reply(200, null); globalThis.fetch = async () => reply(200, { options: [{ name: 'Size' }], variants: [{ id: 7, options: ['M'], available: true, price: cents }] })();
-  const look = async (price) => (await (await post('watch', { items: [{ url, price, size: 'M' }] }, env)).json()).items[0];
+test('The bag check finds a price drop, even a big one', async () => {
+  const real = globalThis.fetch; globalThis.fetch = reply(200, { options: [{ name: 'Size' }], variants: [{ id: 7, options: ['M'], available: true, price: 3000 }] });
   try {
-    test.mock.timers.enable({ apis: ['Date'], now: new Date('2027-01-01') }); assert.deepEqual((await look(100)).history, [['2027-01-01', 100]]);
-    test.mock.timers.setTime(+new Date('2027-01-05')); assert.equal((await look(100)).history.length, 1);
-    cents = 3000; test.mock.timers.setTime(+new Date('2027-01-09')); const r = await look(100);
-    assert.equal(r.price, 30); assert.deepEqual(r.history, [['2027-01-01', 100], ['2027-01-09', 30]]);
-  } finally { globalThis.fetch = real; test.mock.timers.reset(); }
+    const { items: [r] } = await (await post('watch', { items: [{ url: 'https://shop.com/products/coat', price: 100, size: 'M' }] }, mockEnv({ Limits }))).json();
+    assert.equal(r.price, 30); assert.equal(r.live, true); assert.equal(r.stock, 'sure');
+  } finally { globalThis.fetch = real; }
+});
+test('Shopify search sends the photo with the words, and keeps the link as given', async () => {
+  const real = globalThis.fetch; let sent; const url = 'https://shop.com/products/coat?variant=1&_gsid=abc&utm_source=shopify';
+  const p = (currency) => ({ title: 'Coat', variants: [{ url, price: { amount: 5399, currency }, list_price: { amount: 8999, currency }, availability: { available: true }, seller: { name: 'Shop' }, media: [{ url: 'https://cdn.shopify.com/a.jpg' }] }] });
+  globalThis.fetch = async (u, o) => { if (!String(u).includes('catalog.shopify.com')) return reply(403)(); sent = JSON.parse(o.body).params.arguments; return Response.json({ result: { structuredContent: { products: [p('USD'), p('GBP')] } } }); };
+  try {
+    const d = await (await post('search', { query: 'ivory coat', image: img, max: 60 }, mockEnv({ Limits, MOCK_SEARCH: null }))).json();
+    assert.equal(d.results.length, 1); assert.equal(d.results[0].url, url); assert.equal(d.results[0].price, 53.99); assert.equal(d.results[0].stock, 'maybe'); assert.equal(d.results[0].sale.say, 'buy');
+    assert.equal(sent.catalog.like[0].image.data, 'iVBORw0KGgo='); assert.equal(sent.catalog.filters.price.max, 6000); assert.match(sent.catalog.query, /women's ivory coat/); assert.equal(sent.meta['ucp-agent'].profile, 'https://flux.app/ucp-profile.json');
+  } finally { globalThis.fetch = real; }
 });
 test('Chat remembers what you asked for before', async () => {
   let seen; const env = mockEnv({ Limits, AI: { run: async (_, { messages }) => { seen = messages[0].content; return { response: '{"query":"long white trench","summary":"A long trench","questions":[{"q":"x","choices":["a","b"]}]}' }; } } });

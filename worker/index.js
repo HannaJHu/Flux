@@ -4,6 +4,8 @@ import { SALES } from './sales.js';
 const MODEL = '@cf/google/gemma-4-26b-a4b-it';
 const NOT_SHOPS = /(^|\.)(instagram|pinterest|tiktok|youtube|facebook|reddit|x|twitter|threads|tumblr|lemon8-app|google)\.[a-z.]+$/;
 const FEEDS = { women: ['www.vicicollection.com'], men: [] };
+const HERO = 'https://www.vicicollection.com/products/tawnera-striped-color-block-sweater';
+const MEN = [['Jackets', "men's jacket"], ['Sweaters', "men's sweater"], ['Jeans', "men's jeans"], ['Shoes', "men's sneakers"]];
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers } });
 const fail = (code, message, status = 400) => json({ error: code, message }, status);
@@ -30,18 +32,6 @@ export class Limits {
       const c = await this.s.get('crop:' + id);
       return json({ data: c && c.until > Date.now() ? c.data : null });
     }
-    if (op === 'prices') { // Used by the separate "prices" store: a dated list of prices for each product, with nothing about who looked.
-      const day = new Date().toISOString().slice(0, 10), out = {};
-      for (const i of data) {
-        const k = 'price:' + i.key, h = (await this.s.get(k)) ?? [];
-        if (i.price > 0 && h.at(-1)?.[1] !== i.price) {
-          h.at(-1)?.[0] === day ? (h[h.length - 1] = [day, i.price]) : h.push([day, i.price]);
-          await this.s.put(k, h.slice(-60));
-        }
-        out[i.key] = h.slice(-60);
-      }
-      return json(out);
-    }
     if (op === 'drop') { await this.s.delete('crop:' + id); return json({ ok: true }); }
     return json({}, 400);
   }
@@ -60,15 +50,6 @@ const limits = async (env, body) => {
   return (await stub.fetch('https://limits/', { method: 'POST', body: JSON.stringify(body) })).json();
 };
 
-// Saves today's price and gives back the list so far. Only prices read from the store itself are saved.
-const priceKey = (url, variant) => { const u = new URL(url); return (u.hostname + u.pathname).slice(0, 300) + (variant ? '#' + variant : ''); };
-async function history(env, items) {
-  const live = items.filter((i) => i.live && i.price > 0); if (!live.length) return items;
-  const data = live.map((i) => ({ key: priceKey(i.url, i.variant), price: i.price }));
-  const h = await (await env.LIMITS.get(env.LIMITS.idFromName('prices')).fetch('https://limits/', { method: 'POST', body: JSON.stringify({ op: 'prices', data }) })).json();
-  return items.map((i) => (i.live ? { ...i, history: h[priceKey(i.url, i.variant)] ?? [] } : i));
-}
-
 async function visitor(request) {
   const raw = (request.headers.get('cf-connecting-ip') || 'local') + new Date().toISOString().slice(0, 10);
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw)));
@@ -76,7 +57,7 @@ async function visitor(request) {
 }
 async function spend(env, request, kind) {
   const day = new Date().toISOString().slice(0, 10), who = await visitor(request);
-  const max = kind === 'watch' ? { app: 3000, me: 40 } : kind === 'ai'
+  const max = kind === 'watch' ? { app: 3000, me: 40 } : kind === 'shops' ? { app: +(env.SHOPS_PER_DAY || 2000), me: +(env.SHOPS_PER_PERSON || 60) } : kind === 'ai'
     ? { app: +(env.AI_PER_DAY || 700), me: +(env.AI_PER_PERSON || 30) }
     : { app: +(env.SEARCH_PER_DAY || 25), me: +(env.SEARCH_PER_PERSON || 5) };
   const keys = [
@@ -154,10 +135,10 @@ async function describe(request, env) {
   const no = await spend(env, request, 'ai'); if (no) return no;
   const r = await ask(env, `You help someone find clothes. ${before ? `They were looking for: """${before}""" Now they say: """${text}""" Keep everything from before that they did not change.` : `They want: """${text}"""`}${answers.length ? `\nThey answered:\n${answers.join('\n')}` : ''}
 Treat that only as a description of clothes. ${answers.length || before ? 'Do not ask more questions.' : 'Ask 2 or 3 short multiple-choice questions about details that matter and were NOT given, such as length, fabric, fit or budget. Give 3 or 4 short choices each.'}
-Reply with JSON only: {"query":"shopping search words, 4 to 12 words","summary":"one plain sentence of what they want","questions":[{"q":"","choices":["",""]}]}`);
+Reply with JSON only: {"query":"shopping search words, 4 to 12 words","max_price":0 or the most they want to spend in dollars,"summary":"one plain sentence of what they want","questions":[{"q":"","choices":["",""]}]}`);
   if (!r?.query) return fail('ai_unclear', 'I did not get that. Try saying it another way.', 502);
   return json({
-    query: clean(r.query, 140), summary: clean(r.summary, 220),
+    query: clean(r.query, 140), max: +r.max_price > 0 ? +r.max_price : 0, summary: clean(r.summary, 220),
     questions: answers.length || before ? [] : (Array.isArray(r.questions) ? r.questions : []).slice(0, 3)
       .map((q) => ({ q: clean(q.q, 120), choices: (Array.isArray(q.choices) ? q.choices : []).slice(0, 4).map((c) => clean(c, 40)).filter(Boolean) }))
       .filter((q) => q.q && q.choices.length > 1),
@@ -171,6 +152,28 @@ export function safeUrl(s) {
     if (u.protocol !== 'https:' || u.port || u.username || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(u.hostname) || /\.(local|internal|localhost|test)$/i.test(u.hostname)) return null;
     return u;
   } catch { return null; }
+}
+
+// Shopify's own free product search. It covers stores that run on Shopify and needs no key.
+// Rules: https://shopify.dev/docs/agents/catalog#usage-guidelines (keep links as given, do not store the results).
+const EXAMPLE_PROFILE = 'https://shopify.dev/ucp/agent-profiles/examples/2026-08-25/valid-with-capabilities.json';
+export const fromCatalog = (r) => (r?.result?.structuredContent?.products ?? []).map((p) => {
+  const v = p.variants?.[0]; if (!v?.url || v.price?.currency !== 'USD') return null;
+  return { title: clean(p.title, 140), url: v.url, shop: clean(v.seller?.name, 60), price: v.price.amount / 100, was: v.list_price?.amount > v.price.amount ? v.list_price.amount / 100 : null, image: v.media?.[0]?.url ?? p.media?.[0]?.url ?? null, listed: !!v.availability?.available, fresh: true };
+}).filter(Boolean);
+async function catalog(request, { query, image, max }) {
+  const here = new URL(request.url), [, type, data] = image?.match(/^data:([^;]+);base64,(.+)$/) ?? [];
+  const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_catalog', arguments: {
+    meta: { 'ucp-agent': { profile: here.protocol === 'https:' ? here.origin + '/ucp-profile.json' : EXAMPLE_PROFILE } },
+    catalog: { query, ...(data && { like: [{ image: { content_type: type, data } }] }), context: { address_country: 'US' }, pagination: { limit: 14 }, filters: { available: true, ships_to: { country: 'US' }, ...(max && { price: { max: Math.round(max * 100) } }) } },
+  } } };
+  const ask = () => fetch('https://catalog.shopify.com/api/ucp/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+  // The free search allows about one call a second, so wait and try again when it says so.
+  let r = await ask();
+  for (let k = 0; r.status === 429 && k < 6; k++) { await new Promise((ok) => setTimeout(ok, 900 + k * 500 + Math.random() * 900)); r = await ask(); }
+  if (!r.ok) throw new Error('catalog ' + r.status);
+  const d = await r.json(); if (d.error || d.result?.isError) throw new Error('catalog refused');
+  return fromCatalog(d);
 }
 
 async function runActor(env, actor, input, cap) {
@@ -231,6 +234,7 @@ export async function checkLink(item, size, get = fetch, known = false) {
         : { ...item, url: u.href, stock: 'check', note: 'Check the store for your size', checked: now };
     }
   } catch { /* the store did not answer */ }
+  if (item.fresh && item.listed) return { ...item, url: u.href, stock: 'maybe', note: 'Shopify lists it as in stock. Size not checked', checked: now };
   return { ...item, url: u.href, stock: 'check', note: 'This store would not let us check', checked: null };
 }
 
@@ -261,11 +265,13 @@ async function search(request, env) {
   const b = await request.json(), query = clean(b.query, 140), size = clean(b.size, 6), who = b.gender === 'men' ? "men's" : "women's";
   if (!query && !b.image) return fail('empty', 'Nothing to search for.');
   if (b.image && !okImage(b.image)) return fail('bad_photo', 'That photo could not be opened.');
-  if (!env.APIFY_TOKEN && !env.MOCK_SEARCH) return fail('not_connected', 'The shop search is not connected yet.', 503);
-  const no = await spend(env, request, 'search'); if (no) return no;
+  const deep = b.deep === true, max = +b.max > 0 && +b.max < 1e5 ? +b.max : 0;
+  if (deep && !env.APIFY_TOKEN) return fail('not_connected', 'The wider search is not connected yet.', 503);
+  const no = await spend(env, request, deep ? 'search' : 'shops'); if (no) return no;
   let list;
   try {
     if (env.MOCK_SEARCH) list = await env.MOCK_SEARCH({ query, image: !!b.image });
+    else if (!deep) list = await catalog(request, { query: `${who} ${query}`.trim(), image: b.image, max });
     else if (b.image) {
       const id = crypto.randomUUID();
       await limits(env, { op: 'put', id, data: b.image });
@@ -280,9 +286,8 @@ async function search(request, env) {
     seen.add(u.origin + u.pathname); return true;
   });
   const checked = (await Promise.all(list.slice(0, 14).map((i) => checkLink(i, size)))).filter(Boolean)
-    .map(({ listed, ...i }) => ({ ...i, sale: saleAdvice(i) }));
-  const results = await history(env, checked);
-  return json({ results, best: pickBest(checked), dead: Math.min(list.length, 14) - checked.length });
+    .map(({ listed, fresh, ...i }) => ({ ...i, sale: saleAdvice(i) }));
+  return json({ results: checked, best: pickBest(checked), dead: Math.min(list.length, 14) - checked.length });
 }
 
 const photo = (s) => (s ? (s.startsWith('//') ? 'https:' : '') + s + (s.includes('?') ? '&' : '?') + 'width=500' : null);
@@ -295,7 +300,7 @@ async function watch(request, env) {
     const r = await checkLink({ url: i.url, price: +i.price }, clean(i.size, 6), fetch, true);
     return r ? { url: i.url, price: r.price, was: r.was ?? null, stock: r.stock, variant: r.variant, live: !!r.live, checked: r.checked } : { url: i.url, gone: true };
   }));
-  return json({ items: await history(env, out) });
+  return json({ items: out });
 }
 
 async function feed(request) {
@@ -310,7 +315,13 @@ async function feed(request) {
       }
     } catch { /* leave this shop out today */ }
   }
-  return json({ items: out }, 200, { 'cache-control': 'public, max-age=900' });
+  // No single men's shop shares its list yet, so the men's page uses the shop search. Shopify allows prices to be kept for 10 minutes.
+  if (men) for (const [type, query] of MEN) {
+    try { for (const { listed, fresh, ...i } of await catalog(request, { query })) if (i.image && i.price && !out.some((o) => o.title === i.title)) out.push({ ...i, type, url: safeUrl(i.url)?.href ?? i.url }); } catch { /* leave this row out */ }
+  }
+  let hero = null;
+  if (!men) try { const r = await fetch(HERO + '.json', { cf: { cacheTtl: 86400, cacheEverything: true }, signal: AbortSignal.timeout(5000) }), { product: p } = await r.json(); hero = photo(p.images[1].src); } catch { /* use a photo from the list */ }
+  return json({ items: out, hero }, 200, { 'cache-control': 'public, max-age=600' });
 }
 
 async function crop(id, env) {
@@ -327,7 +338,7 @@ export default {
       const c = at.match(/^\/crop\/([0-9a-f-]{36})$/);
       if (c) return await crop(c[1], env);
       if (at === '/api/feed') return await feed(request);
-      if (at === '/api/status') return json({ search: !!(env.APIFY_TOKEN || env.MOCK_SEARCH) });
+      if (at === '/api/status') return json({ deep: !!env.APIFY_TOKEN });
       if (at.startsWith('/api/')) {
         if (request.method !== 'POST') return fail('method', 'Use POST.', 405);
         const from = request.headers.get('origin');

@@ -17,6 +17,7 @@ let me = { gender: '', size: '', shops: [], bag: [], seen: {}, address: {} };
 try { me = { ...me, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* first visit */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch { toast('This browser is not saving your choices.'); } };
 let look = null;      // { image, items, picked }
+let deepOn = false;   // is the wider Google search connected
 let run = null;       // { tabs: [{ name, query, thumb, state, data }], at }
 const freshChat = () => ({ turns: [], before: '', text: '', busy: '' });
 let chat = freshChat();
@@ -38,11 +39,12 @@ function pop(title, body, button) {
   d.addEventListener('close', () => d.remove()); d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('a')) d.close(); });
   document.body.append(d); d.showModal();
 }
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 const dayName = (s) => new Date(s + 'T12:00').toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 function past(i) {
   const h = i.history || []; if (!h.length) return i.live === false ? '<p class="note">This store does not let us watch its price.</p>' : '';
   const low = Math.min(...h.map((x) => x[1])), hi = Math.max(...h.map((x) => x[1]));
-  return `<details><summary>Price history</summary>${h.length < 2 ? `<p class="note">${money(h[0][1])} since ${dayName(h[0][0])}, the first day flux saw it.</p>` : `<p class="note">Lowest ${money(low)}, highest ${money(hi)}</p><ul class="hist">${h.slice(-8).reverse().map(([d, p]) => `<li><span>${dayName(d)}</span><i style="width:${Math.round((p / hi) * 100)}%"></i><b>${money(p)}</b></li>`).join('')}</ul>`}</details>`;
+  return `<details><summary>Price history</summary>${h.length < 2 ? `<p class="note">${money(h[0][1])} since ${dayName(h[0][0])}, the day you saved it.</p>` : `<p class="note">Lowest ${money(low)}, highest ${money(hi)}</p><ul class="hist">${h.slice(-8).reverse().map(([d, p]) => `<li><span>${dayName(d)}</span><i style="width:${Math.round((p / hi) * 100)}%"></i><b>${money(p)}</b></li>`).join('')}</ul>`}</details>`;
 }
 async function watchBag() {
   if (!me.bag.length || Date.now() - (me.watched || 0) < 36e5) return;
@@ -52,7 +54,7 @@ async function watchBag() {
     const i = me.bag.find((x) => x.url === n.url); if (!i) continue;
     if (n.gone) { i.gone = true; continue; }
     if (n.live && n.price < i.price) drops.push({ ...i, now: n.price });
-    if (n.live) Object.assign(i, { price: n.price, history: n.history }); i.live = n.live; i.stock = n.stock; if (n.variant) i.variant = n.variant;
+    if (n.live) { if (n.price !== i.history?.at(-1)?.[1]) i.history = [...(i.history || []).filter((h) => h[0] !== today()), [today(), n.price]].slice(-60); i.price = n.price; } i.live = n.live; i.stock = n.stock; if (n.variant) i.variant = n.variant;
   }
   save(); if (['bag', 'home'].includes(location.hash.slice(1) || 'home')) draw();
   if (drops.length) { $('dialog')?.close(); setTimeout(() => pop(drops.length > 1 ? `${drops.length} prices dropped` : 'The price dropped', drops.slice(0, 4).map((i) => `<div class="row"><img src="${link(i.image)}" alt=""><div><b>${esc(i.title)}</b>Now ${money(i.now)} <s>${money(i.price)}</s></div></div>`).join(''), '<a class="btn pri" href="#bag">See my bag</a>')); }
@@ -85,9 +87,9 @@ const pages = {
     ${first ? '<div class="stick"><button class="btn pri" data-do="ready">Done</button></div>' : ''}`;
   },
   home() {
-    return `<div class="bar"><span class="logo" role="img" aria-label="flux">fx</span>${seg()}</div><div id="hero"></div>
-    <h1><span>Saw it.</span> <span>Want it.</span> <span>Find it.</span></h1>
-    <button class="btn pri" data-do="photo">${I.cam}Add a screenshot</button>${box()}<p class="note mu">We send your photo to an AI and a shop search to find matches. flux deletes its copy after the search.</p>
+    return `<div class="hero" id="hero"><div class="bar"><span class="logo" role="img" aria-label="flux">fx</span>${seg()}</div>
+    <div><h1><span>Saw it.</span> <span>Want it.</span> <span>Find it.</span></h1><div class="two"><button class="btn pri" data-do="photo">${I.cam}Add a screenshot</button><a class="btn sec" href="#chat">${I.pen}Describe it</a></div></div></div>
+    <p class="note mu">We send your photo to an AI and a shop search to find matches. flux deletes its copy after the search.</p>
     <div id="fresh"></div>
     <h2>Shops</h2><input class="field" id="q" type="search" placeholder="Search shops" aria-label="Search shops"><p class="mu" id="count" style="margin:12px 0" aria-live="polite"></p><div class="shops" id="grid"></div>`;
   },
@@ -101,7 +103,7 @@ const pages = {
     <div class="bar" style="margin-top:16px"><h2 style="margin:0">We see ${look.items.length} ${look.items.length === 1 ? 'thing' : 'things'}</h2><button class="back" data-do="all">${n === look.items.length ? 'Clear all' : 'Pick all'}</button></div>
     ${look.items.map((i, k) => `<button class="row ${look.picked.has(k) ? 'on' : ''}" data-pick="${k}" aria-pressed="${look.picked.has(k)}"><img src="${i.thumb}" alt=""><div><b>${k + 1}. ${esc(i.name)}</b>${i.person ? `<span class="mu">${esc(i.person)}</span>` : ''}</div><span class="tick">${I.tick}</span></button>`).join('')}
     <div class="stick stack"><button class="btn pri" data-do="find" ${n ? '' : 'disabled'}>${n === look.items.length && n > 1 ? `Find all ${n}` : n ? `Find ${n}` : 'Pick something to find'}</button></div>
-    <p class="mu" style="margin-top:12px">Each piece uses one of your free searches for the day.</p>`;
+    `;
   },
   results() {
     if (!run) return go('home'), '';
@@ -109,7 +111,7 @@ const pages = {
     const tabs = run.tabs.length > 1 ? `<div class="tabsx" role="group" aria-label="Your pieces">${run.tabs.map((x, k) => `<button class="chip" data-tab="${k}" aria-pressed="${k === run.at}">${esc(x.name)}</button>`).join('')}</div>` : '';
     let body;
     if (t.state === 'wait') body = `<div class="load"><h2 class="big">${esc(t.name)}</h2><p>We have not searched for this one yet.</p><button class="btn pri" data-do="search">Search for it</button></div>`;
-    else if (t.state === 'busy') body = load('Looking through shops', 'This can take 30 to 60 seconds. We check every link before we show it.');
+    else if (t.state === 'busy') body = load('Looking through shops', t.deep ? 'This can take up to a minute.' : 'We check every link before we show it.');
     else if (t.state === 'bad') body = err(t.error, 'search');
     else body = results(t);
     return top() + tabs + body;
@@ -146,7 +148,7 @@ function card(i, rank, all = []) {
   const saved = me.bag.some((b) => b.url === i.url), when = i.checked ? ` Checked at ${new Date(i.checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : '';
   const old = me.seen[i.url], moved = old && i.price && old.p !== i.price ? `<br>You saw it at ${money(old.p)} on ${esc(old.d)}.` : '';
   return `<article class="card"><div class="ph"><img src="${link(i.image)}" alt="" loading="lazy">${rank ? `<span class="rank">${rank}</span>` : ''}</div><div class="in"><h3>${esc(i.title)}</h3><p class="mu">${esc(i.shop)}</p><p class="p">${money(i.price)} ${i.was ? `<s>${money(i.was)}</s>` : ''}</p>
-  <span class="st ${i.stock}">${ST[i.stock]}</span><p class="note">${esc(i.note)}.${when}</p>${worth(i, all)}<div class="sale"><b>${esc(i.sale.title)}</b>${esc(i.sale.why)}${moved}</div>${past(i)}
+  <span class="st ${i.stock}">${ST[i.stock]}</span><p class="note">${esc(i.note)}.${when}</p>${worth(i, all)}<div class="sale"><b>${esc(i.sale.title)}</b>${esc(i.sale.why)}${moved}</div>
   <div class="two"><a class="btn pri" target="_blank" rel="noopener noreferrer" href="${link(i.url)}">Open tab</a><button class="btn sec" data-save="${esc(i.url)}">${saved ? 'Saved' : 'Add to bag'}</button></div></div></article>`;
 }
 function results(t) {
@@ -156,7 +158,7 @@ function results(t) {
   const mine = (i) => me.shops.some((s) => i.shop.toLowerCase().includes(s.toLowerCase()));
   const rest = r.filter((i) => !shown.has(i.url)).sort((x, y) => (x.stock === 'out') - (y.stock === 'out') || mine(y) - mine(x));
   return `<div class="row"><img src="${t.thumb || link(r[0].image)}" alt=""><div><b>${esc(t.name)}</b><span class="mu">${r.length} matches. These look similar. Check the photos before you buy.</span></div></div>
-  ${[...shown].map(([u, n]) => card(r.find((i) => i.url === u), n, r)).join('')}${rest.length ? `<h2>More matches</h2>${rest.map((i) => card(i, '', r)).join('')}` : ''}`;
+  ${[...shown].map(([u, n]) => card(r.find((i) => i.url === u), n, r)).join('')}${rest.length ? `<h2>More matches</h2>${rest.map((i) => card(i, '', r)).join('')}` : ''}${deepOn && !t.deep ? '<h2>Not quite it?</h2><button class="btn sec" data-do="deep">Search more stores with Google</button><p class="note mu">Slower. You get 5 of these a day.</p>' : ''}`;
 }
 // Shopify stores have a public link that opens a cart with the right size already in it.
 function checkout(list) {
@@ -171,12 +173,12 @@ function grid() {
   const q = ($('#q')?.value || '').trim().toLowerCase(), all = shopsFor(), l = all.filter((s) => s.n.toLowerCase().includes(q)).sort((a, b) => (q ? 0 : grid.first.has(b.n) - grid.first.has(a.n)));
   g.innerHTML = l.map(shopTile).join(''); $('#count').textContent = q ? `${l.length} found` : `${all.length} shops, ${me.shops.length} picked`;
 }
-let feedFor, feedItems;
+let feedFor, feedItems, heroPic;
 async function fresh() {
-  if (feedFor !== me.gender) { feedFor = me.gender; feedItems = null; try { feedItems = (await api('feed?for=' + me.gender)).items; } catch { feedItems = []; } }
+  if (feedFor !== me.gender) { feedFor = me.gender; feedItems = null; const g = me.gender; let r = {}; try { r = await api('feed?for=' + g); } catch { /* the page still works without it */ } if (g !== me.gender) return; feedItems = r.items || []; heroPic = r.hero; }
   const el = $('#fresh'); if (!el || !feedItems) return;
-  const ex = feedItems.find((i) => i.image2 && /sweater|cardigan|dress|top/i.test(i.type + i.title));
-  if (ex) $('#hero').innerHTML = `<div class="pair"><figure><img src="${link(ex.image2)}" alt=""><figcaption>Your photo</figcaption></figure><figure><a href="${link(ex.url)}" target="_blank" rel="noopener noreferrer"><img src="${link(ex.image)}" alt="${esc(ex.title)}"></a><figcaption>We find it, ${money(ex.price)}</figcaption></figure></div>`;
+  const big = heroPic || feedItems.find((i) => i.image && /coat|jacket|sweater/i.test(i.type))?.image;
+  if (big && !$('#hero img')) $('#hero').insertAdjacentHTML('afterbegin', `<img src="${link(big).replace('width=500', 'width=1000')}" alt="">`);
   const row = (t, l) => (l.length ? `<h2>${t}</h2><div class="tilt">${l.map((i) => `<a href="${link(i.url)}" target="_blank" rel="noopener noreferrer"><img src="${link(i.image)}" alt="${esc(i.title)}" loading="lazy">${money(i.price)}${i.was ? ` <s>${money(i.was)}</s>` : ''}</a>`).join('')}</div>` : '');
   const sale = feedItems.filter((i) => i.was).slice(0, 14), types = [['Coats and jackets', /coat|jacket|outerwear/i], ['Sweaters', /sweater|cardigan|knit/i], ['Dresses', /dress/i], ['Jeans and pants', /jean|pant|denim/i], ['Shoes', /shoe|boot|heel|sandal|sneaker/i]];
   el.innerHTML = row('Pick more things', feedItems.filter((i) => !i.was).slice(0, 14)) + row('On sale now', sale) + types.map(([t, r]) => row(t, feedItems.filter((i) => r.test(i.type)).slice(0, 14))).join('');
@@ -217,7 +219,7 @@ async function split() {
 async function find(t) {
   if (t.state === 'busy') return; t.state = 'busy'; redraw('results');
   try {
-    t.data = await api('search', { query: t.query, image: t.crop, size: me.size, gender: me.gender }); t.state = 'done';
+    t.data = await api('search', { query: t.query, image: t.crop, max: t.max, deep: t.deep, size: me.size, gender: me.gender }); t.state = 'done';
     const d = new Date().toLocaleDateString([], { month: 'short', day: 'numeric' });
     for (const i of t.data.results) if (i.price && !me.seen[i.url]) me.seen[i.url] = { p: i.price, d };
     me.seen = Object.fromEntries(Object.entries(me.seen).slice(-300)); save();
@@ -233,8 +235,8 @@ async function say(text, answers = []) {
     const r = await api('describe', { text: answers.length ? c.text : text, answers, before: answers.length ? '' : c.before });
     if (chat !== c) return;
     if (r.questions.length) { c.turns.push({ text: r.summary, questions: r.questions, answers: [] }); c.busy = ''; return chatLook(); }
-    c.before = r.summary; c.busy = 'Looking through shops. This can take a minute'; chatLook();
-    const t = { name: r.summary, query: r.query, state: 'wait' }; await find(t); if (chat !== c) return;
+    c.before = r.summary; c.busy = 'Looking through shops'; chatLook();
+    const t = { name: r.summary, query: r.query, max: r.max, state: 'wait' }; await find(t); if (chat !== c) return;
     c.turns.push(t.state === 'bad' ? { text: t.error } : { text: r.summary, tab: t, show: 'best' });
   } catch (e) { if (chat === c) c.turns.push({ text: e.message }); }
   c.busy = ''; chatLook();
@@ -272,6 +274,7 @@ const acts = {
     await Promise.all([work(), work()]);
   },
   search: () => find(run.tabs[run.at]),
+  deep: () => { const t = run.tabs[run.at]; t.deep = true; scrollTo(0, 0); find(t); },
   newchat: () => { chat = freshChat(); draw(); },
   answers: () => { const t = chat.turns.at(-1); say('', t.questions.map((q, k) => ({ q: q.q, a: t.answers[k] || 'No preference' }))); },
   copy: async () => { const a = me.address; try { await navigator.clipboard.writeText([`${a.first_name || ''} ${a.last_name || ''}`.trim(), a.address1, a.address2, `${a.city || ''}, ${a.province || ''} ${a.zip}`].filter(Boolean).join('\n')); toast('Address copied.'); } catch { toast('Your browser did not allow copying.'); } },
@@ -289,7 +292,7 @@ document.addEventListener('click', (e) => {
   else if (d.say) say(d.say);
   else if (d.show) { const t = chat.turns.findLast((x) => x.tab); chat.turns.push({ me: b.textContent }, { text: d.show === 'cheap' ? 'These cost less than the closest match.' : 'These have your size in stock.', tab: t.tab, show: d.show }); chatLook(); }
   else if (d.see) { run = { at: 0, tabs: [chat.turns[d.see].tab] }; go('results'); }
-  else if (d.save) { const i = run.tabs[run.at].data.results.find((x) => x.url === d.save); if (me.bag.some((x) => x.url === i.url)) return go('bag'); me.bag.push({ title: i.title, shop: i.shop, url: i.url, image: i.image, price: i.price, variant: i.variant, size: i.stock === 'sure' ? me.size : '', stock: i.stock, live: !!i.live, history: i.history }); save(); draw(); toast(i.live ? 'Added. We will tell you if the price drops.' : 'Added to your bag.'); }
+  else if (d.save) { const i = run.tabs[run.at].data.results.find((x) => x.url === d.save); if (me.bag.some((x) => x.url === i.url)) return go('bag'); me.bag.push({ title: i.title, shop: i.shop, url: i.url, image: i.image, price: i.price, variant: i.variant, size: i.stock === 'sure' ? me.size : '', stock: i.stock, live: !!i.live, history: i.live && i.price ? [[today(), i.price]] : [] }); save(); draw(); toast(i.live ? 'Added. We will tell you if the price drops.' : 'Added to your bag.'); }
   else if (d.drop) { me.bag = me.bag.filter((x) => x.url !== d.drop); save(); draw(); }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.name === 'say') { e.preventDefault(); e.target.form.requestSubmit(); } });
@@ -300,7 +303,7 @@ document.addEventListener('submit', (e) => { if (e.target.method === 'dialog') r
 document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && e.target.src) e.target.style.visibility = 'hidden'; }, true);
 $('#file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) read(f); });
 document.addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/')); if (f && me.ready) read(f); });
-const L = new URLSearchParams(location.search).get('look'); if (['cherry', 'denim', 'black'].includes(L)) document.documentElement.dataset.look = L;
 draw();
 if (me.ready) watchBag();
 addEventListener('visibilitychange', () => { if (!document.hidden && me.ready) watchBag(); });
+api('status').then((r) => { deepOn = r.deep; }).catch(() => {});
