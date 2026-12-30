@@ -223,14 +223,16 @@ async function lens(request, env, key, image) {
   finally { await limits(env, { op: 'drop', id }); }
 }
 // The photo search often finds the original, which can cost a lot. The dupe shops are searched by words at the same time.
-async function wider(request, env, key, { q, words, image, other }) {
+async function wider(request, env, key, { q, words, image, alt, other }) {
   const jobs = [
     runActor(key, 'deepmine~tiktok-shop-search-pro', { queries: [words], maxResultsPerQuery: 8, region: 'US' }, 0.01).then(fromTikTok),
     runActor(key, 'apt_marble~amazon-search-results-scraper', { keywords: [words], maxResultsPerKeyword: 6, excludeSponsored: true, marketplace: 'us' }, 0.01).then(fromAmazon),
     runActor(key, 'clearpath~shein-product-scraper', { searchTerms: [words], maxItemsPerSearch: 4, site: 'us' }, 0.03).then(fromShein),
-    catalog(request, q), ...other(),
+    catalog(request, q), ...(image ? [] : other()),
   ];
   if (image) {
+    // Shopify's own photo match often finds the original, so it goes first.
+    jobs.unshift(catalog(request, { ...q, ...(alt && { query: alt }), image }));
     const seen = lens(request, env, key, image);
     jobs.unshift(seen.then((l) => l.slice(0, 8)), seen.then(async (l) => (l[0] ? (await catalog(request, { ...q, query: l[0].title })).slice(0, 4) : [])));
   }
@@ -366,7 +368,7 @@ async function search(request, env) {
     else if (stores) list = await favorites(key, liked.filter((s) => !SHOPIFY.test(s.n)).slice(0, 2), short || query);
     else {
       const near = liked.filter((s) => SHOPIFY.test(s.n)).slice(0, 1).map((s) => catalog(request, { ...q, query: `${s.n} ${name || short || query}` }).then((l) => l.filter((i) => i.shop.toLowerCase().includes(s.n.toLowerCase())).slice(0, 4)));
-      const main = paid ? wider(request, env, key, { q, words, image: b.image, other }) : Promise.allSettled([catalog(request, q), ...other(), ...(b.image ? [catalog(request, { ...q, ...(alt && { query: `${who} ${alt}` }), image: b.image })] : [])]).then(mix);
+      const main = paid ? wider(request, env, key, { q, words, image: b.image, alt: alt && `${who} ${alt}`, other }) : Promise.allSettled([catalog(request, q), ...other(), ...(b.image ? [catalog(request, { ...q, ...(alt && { query: `${who} ${alt}` }), image: b.image })] : [])]).then(mix);
       list = mix(await Promise.allSettled([...near, main]));
     }
   } catch { return fail('search_down', 'The shop search did not answer. Please try again.', 502); }
