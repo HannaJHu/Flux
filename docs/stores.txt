@@ -1,0 +1,177 @@
+Zara|zara.com|b
+H&M|hm.com|b
+Shein|shein.com|b
+TikTok Shop|tiktok.com/shop|b
+Amazon Fashion|amazon.com|b
+PacSun|pacsun.com|b
+American Eagle|ae.com|b
+Aerie|aerie.com|w
+Garage|garageclothing.com|w
+Aritzia|aritzia.com|w
+Hollister|hollisterco.com|b
+Abercrombie & Fitch|abercrombie.com|b
+Urban Outfitters|urbanoutfitters.com|b
+Brandy Melville|us.brandymelville.com|w
+Free People|freepeople.com|w
+Anthropologie|anthropologie.com|w
+Princess Polly|us.princesspolly.com|w
+Edikted|edikted.com|w
+White Fox|whitefoxboutique.com|w
+Oh Polly|ohpolly.com|w
+Meshki|meshki.us|w
+Lulus|lulus.com|w
+Showpo|showpo.com|w
+Petal & Pup|petalandpup.com|w
+VICI|vicicollection.com|w
+Altar'd State|altardstate.com|w
+Francesca's|francescas.com|w
+Windsor|windsorstore.com|w
+Forever 21|forever21.com|b
+Fashion Nova|fashionnova.com|b
+PrettyLittleThing|prettylittlething.us|w
+boohoo|us.boohoo.com|w
+boohooMAN|boohooman.com|m
+Nasty Gal|nastygal.com|w
+Missguided|missguided.com|w
+Cider|shopcider.com|w
+Romwe|romwe.com|w
+Halara|thehalara.com|w
+Temu|temu.com|b
+AliExpress|aliexpress.com|b
+Walmart|walmart.com|b
+Target|target.com|b
+Old Navy|oldnavy.gap.com|b
+Gap|gap.com|b
+Banana Republic|bananarepublic.gap.com|b
+Athleta|athleta.gap.com|w
+Uniqlo|uniqlo.com|b
+Mango|shop.mango.com|b
+Bershka|bershka.com|b
+Pull&Bear|pullandbear.com|b
+Stradivarius|stradivarius.com|w
+Massimo Dutti|massimodutti.com|b
+COS|cos.com|b
+& Other Stories|stories.com|w
+Arket|arket.com|b
+Weekday|weekday.com|b
+Monki|monki.com|w
+ASOS|asos.com|b
+Primark|primark.com|b
+Topshop|topshop.com|w
+Topman|topman.com|m
+Reformation|thereformation.com|w
+Everlane|everlane.com|b
+Madewell|madewell.com|b
+J.Crew|jcrew.com|b
+Ann Taylor|anntaylor.com|w
+LOFT|loft.com|w
+Express|express.com|b
+Nordstrom|nordstrom.com|b
+Nordstrom Rack|nordstromrack.com|b
+Macy's|macys.com|b
+Bloomingdale's|bloomingdales.com|b
+Saks Fifth Avenue|saksfifthavenue.com|b
+Neiman Marcus|neimanmarcus.com|b
+Kohl's|kohls.com|b
+JCPenney|jcpenney.com|b
+Dillard's|dillards.com|b
+Belk|belk.com|b
+T.J. Maxx|tjmaxx.tjx.com|b
+Marshalls|marshalls.com|b
+Ross|rossstores.com|b
+Burlington|burlington.com|b
+Revolve|revolve.com|w
+FWRD|fwrd.com|w
+Shopbop|shopbop.com|w
+Farfetch|farfetch.com|b
+SSENSE|ssense.com|b
+Net-a-Porter|net-a-porter.com|w
+Mr Porter|mrporter.com|m
+MyTheresa|mytheresa.com|b
+Zalando|zalando.com|b
+Depop|depop.com|b
+Poshmark|poshmark.com|b
+ThredUp|thredup.com|w
+Vinted|vinted.com|b
+The RealReal|therealreal.com|b
+Vestiaire Collective|vestiairecollective.com|b
+eBay|ebay.com|b
+Etsy|etsy.com|b
+Grailed|grailed.com|m
+StockX|stockx.com|b
+GOAT|goat.com|b
+Nike|nike.com|b
+Adidas|adidas.com|b
+Puma|puma.com|b
+New Balance|newbalance.com|b
+Under Armour|underarmour.com|b
+Reebok|reebok.com|b
+Fila|fila.com|b
+Champion|champion.com|b
+Converse|converse.com|b
+Vans|vans.com|b
+Jordan|nike.com/jordan|b
+ASICS|asics.com|b
+Hoka|hoka.com|b
+On|on.com|b
+Salomon|salomon.com|b
+Lululemon|lululemon.com|b
+Alo Yoga|aloyoga.com|b
+Vuori|vuoriclothing.com|b
+Gymshark|gymshark.com|b
+Fabletics|fabletics.com|b
+Outdoor Voices|outdoorvoices.com|w
+Skims|skims.com|b
+Victoria's Secret|victoriassecret.com|w
+Savage X Fenty|savagex.com|b
+Calvin Klein|calvinklein.us|b
+Tommy Hilfiger|usa.tommy.com|b
+Ralph Lauren|ralphlauren.com|b
+Lacoste|lacoste.com|b
+Levi's|levi.com|b
+Wrangler|wrangler.com|b
+Lee|lee.com|b
+True Religion|truereligion.com|b
+Guess|guess.com|b
+Diesel|diesel.com|b
+Carhartt|carhartt.com|b
+Dickies|dickies.com|b
+Patagonia|patagonia.com|b
+The North Face|thenorthface.com|b
+Columbia|columbia.com|b
+UGG|ugg.com|b
+Birkenstock|birkenstock.com|b
+Crocs|crocs.com|b
+Dr. Martens|drmartens.com|b
+Timberland|timberland.com|b
+Steve Madden|stevemadden.com|b
+Aldo|aldoshoes.com|b
+DSW|dsw.com|b
+Foot Locker|footlocker.com|b
+Coach|coach.com|b
+Kate Spade|katespade.com|w
+Michael Kors|michaelkors.com|b
+Hot Topic|hottopic.com|b
+BoxLunch|boxlunch.com|b
+Zumiez|zumiez.com|b
+Tillys|tillys.com|b
+Buckle|buckle.com|b
+Bonobos|bonobos.com|m
+Chubbies|chubbiesshorts.com|m
+Men's Wearhouse|menswearhouse.com|m
+Suitsupply|suitsupply.com|m
+Buck Mason|buckmason.com|m
+Todd Snyder|toddsnyder.com|m
+True Classic|trueclassictees.com|m
+Cuts|cutsclothing.com|m
+Rhone|rhone.com|m
+Kith|kith.com|b
+Supreme|supreme.com|m
+Stussy|stussy.com|m
+BAPE|bape.com|m
+Hermes|hermes.com|b
+Dior|dior.com|b
+Gucci|gucci.com|b
+Prada|prada.com|b
+Louis Vuitton|louisvuitton.com|b
+Burberry|burberry.com|b
