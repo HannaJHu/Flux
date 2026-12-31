@@ -40,7 +40,7 @@ export async function finishLogin(u, store) {
 export async function freshLogin(s) {
   const l = await s.get('login:apify'); if (!l) return null;
   if (!l.until || l.until > Date.now() + 120e3) return l.access;
-  if (!l.refresh) return null;
+  if (!l.refresh) { await s.delete('login:apify'); return null; } // so the connect link works again
   const r = await fetch(API + '/token', form({ grant_type: 'refresh_token', refresh_token: l.refresh, client_id: l.client, ...(l.secret && { client_secret: l.secret }) }));
   if (!r.ok) { console.error('refresh', r.status); if (r.status === 400 || r.status === 401) await s.delete('login:apify'); return null; }
   const n = keep(await r.json(), l); await s.put('login:apify', n); return n.access;

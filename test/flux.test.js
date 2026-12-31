@@ -15,7 +15,7 @@ test('Find all keeps shoes on two people apart', () => {
   assert.equal(tidyItems({ items: [s('left person', 100), s('left person', 180), s('right person', 260), s('right person', 340)] }).length, 2);
 });
 test('Bad AI answers do not break it', () => {
-  assert.deepEqual(tidyItems(null), []); assert.deepEqual(tidyItems({ items: [{ name: 'x', box: [1, 2] }, { name: 'y', box: ['a', 1, 2, 3] }] }), []); assert.equal(parseJson('no json here'), null);
+  assert.deepEqual(tidyItems(null), []); assert.deepEqual(tidyItems({ items: [{ name: 'x', box: [1, 2] }, { name: 'y', box: ['a', 1, 2, 3] }] }).map((i) => [i.name, i.box]), [['x', null], ['y', null]]); assert.equal(parseJson('no json here'), null);
 });
 test('Photos that are not photos are refused', async () => {
   for (const image of ['', 'https://a.com/x.png', 'data:text/html;base64,AAAA']) assert.equal((await post('find-all', { image }, mockEnv({ Limits }))).status, 400);
@@ -156,4 +156,14 @@ test('Connecting needs the secret link, works once, refreshes itself and is not 
 test('The detail that sets a piece apart stays in the short name', () => {
   assert.equal(withDetail('Blue print halter', 'light blue halter with beaded fringe'), 'beaded Blue print halter');
   assert.equal(withDetail('Cream sherpa pullover', 'cream sherpa half zip'), 'Cream sherpa pullover'); assert.equal(withDetail('', 'beaded'), '');
+});
+
+test('Pants are never lost or taken for shoes', () => {
+  const near = (n, top) => ({ name: n, person: 'friend', box: [top, 300, top + 200, 500] });
+  assert.equal(tidyItems({ items: [near('black sneakers', 700), near('flat front pants', 560), near('bootcut jeans', 420)] }).length, 3);
+  assert.deepEqual(shopsToAsk([{ n: 'Nike', d: 'nike.com' }, { n: 'Edikted', d: 'edikted.com' }], 'bootcut jeans').map((s) => s.n), ['Edikted']);
+});
+test('An unknown size never gets a cart code, and jeans sizes are only a maybe', () => {
+  const jeans = { title: 'Wide Leg Jeans', options: [{ name: 'Size' }], variants: [{ id: 1, options: ['24'], available: true, price: 5000 }, { id: 2, options: ['28'], available: true, price: 5000 }] };
+  assert.equal(readShopify(product, '').variant, null); assert.equal(readShopify(jeans, 'M').stock, 'maybe'); assert.match(readShopify(jeans, 'M').note, /28/); assert.equal(readShopify(jeans, 'M').variant, null); assert.equal(readShopify(jeans, 'XL').stock, 'check');
 });

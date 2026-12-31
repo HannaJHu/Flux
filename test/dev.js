@@ -8,6 +8,6 @@ const env = mockEnv({ Limits, MOCK_SEARCH: null, SEARCH_PER_PERSON: '40', SEARCH
 } } });
 http.createServer(async (q, s) => {
   const b = []; for await (const c of q) b.push(c);
-  const r = await worker.fetch(new Request('http://localhost:8787' + q.url, { method: q.method, headers: q.headers, body: b.length ? Buffer.concat(b) : undefined }), env);
+  const r = await worker.fetch(new Request('http://localhost:' + (process.env.PORT || 8787) + q.url, { method: q.method, headers: q.headers, body: b.length ? Buffer.concat(b) : undefined }), env);
   s.writeHead(r.status, Object.fromEntries(r.headers)); s.end(Buffer.from(await r.arrayBuffer()));
-}).listen(8787, () => console.log('http://localhost:8787'));
+}).listen(+process.env.PORT || 8787);
