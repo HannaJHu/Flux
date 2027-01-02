@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import worker, { Limits, tidyItems, readShopify, checkLink, saleAdvice, pickBest, safeUrl, parseJson, judge, shopsToAsk, fromStores, fromAmazon, withDetail } from '../worker/index.js';
+import worker, { Limits, tidyItems, readShopify, checkLink, saleAdvice, pickBest, safeUrl, parseJson, judge, shopsToAsk, fromStores, fromAmazon, withDetail, fireStores, fireTikTok } from '../worker/index.js';
 import { mockEnv, items } from './mock.js'; import { STORES } from '../public/stores.js'; import { existsSync } from 'node:fs';
 const post = (p, b, env, h = {}) => worker.fetch(new Request('https://flux.app/api/' + p, { method: 'POST', body: JSON.stringify(b), headers: h }), env);
 const img = 'data:image/png;base64,iVBORw0KGgo=';
@@ -151,6 +151,27 @@ test('Connecting needs the secret link, works once, refreshes itself and is not 
     assert.equal((await get('connected?code=1&state=' + state)).status, 400); assert.equal(await deep(), true); assert.equal((await get('connect?key=right')).status, 200);
     env.store.get('login:apify').until = Date.now(); assert.equal(await deep(), true); assert.equal(grant.get('grant_type'), 'refresh_token'); assert.equal(env.store.get('login:apify').access, 'new');
     await new Limits({ storage: { get: async (k) => env.store.get(k), delete: async (k) => env.store.delete(k), list: async () => new Map(env.store) } }).alarm(); assert.ok(env.store.has('login:apify'));
+  } finally { globalThis.fetch = real; }
+});
+test('Firecrawl answers first for favorite stores, and Apify steps in when it cannot', async () => {
+  const real = globalThis.fetch, asked = []; let status = 200; const offer = (domain, price, x = {}) => ({ url: 'https://buy.trychannel3.com/' + price, domain, price: { price, currency: 'USD', compare_at_price: null }, availability: 'InStock', ...x });
+  globalThis.fetch = async (u, o) => { u = String(u); asked.push([u, o?.body && JSON.parse(o.body)]); return u.includes('api.firecrawl.dev') ? Response.json({ data: { alexandria: [{ data: { products: [{ title: 'OG Legging', brands: [{ name: 'Aerie' }], images: [{ url: 'https://cdn.trychannel3.com/a' }], offers: [offer('ae.com', 34.95)] }] } }] } }, { status }) : Response.json([]); };
+  const ask = async (env) => { asked.length = 0; return (await post('search', { query: 'black leggings', name: 'leggings', pass: 'stores', image: img, shops: [{ n: 'Aerie', d: 'aerie.com' }], size: 'M', gender: 'women' }, env)).json(); };
+  const calls = (w) => asked.filter(([u]) => u.includes(w)).length, env = (x) => mockEnv({ Limits, MOCK_SEARCH: null, FIRECRAWL_TOKEN: 'f', APIFY_TOKEN: 'a', ...x });
+  try {
+    const d = await ask(env()), q = asked.find(([u]) => u.includes('firecrawl'))[1].alexandria.options; assert.equal(d.results[0].shop, 'Aerie'); assert.equal(q.website_ids, 'ae.com'); assert.equal(q.base64_image, img.split(',')[1]); assert.equal(calls('apify'), 0);
+    await ask(env({ FIRE_PER_MONTH: '6' })); assert.equal(calls('firecrawl'), 0); assert.equal(calls('apify'), 1);
+    status = 402; await ask(env()); assert.equal(calls('firecrawl'), 1); assert.equal(calls('apify'), 1);
+  } finally { globalThis.fetch = real; }
+  const b = { n: 'Brandy Melville', d: 'us.brandymelville.com' }; assert.deepEqual(fireStores([{ title: 'x', offers: [offer('eu.brandymelville.com', 5)] }, { title: 'y', offers: [offer('other.com', 5)] }, { title: 'z', offers: [offer('us.brandymelville.com', 5, { condition: 'used' })] }], [b]).map((i) => i.shop), ['Brandy Melville']);
+  assert.equal(fireTikTok([{ title: 't', seo_url: { canonical_url: 'https://www.tiktok.com/shop/pdp/1' }, product_price_info: { currency_name: 'USD', sale_price_decimal: '24.99' } }])[0].price, 24.99);
+});
+test('Firecrawl connects with its own Allow page', async () => {
+  const env = mockEnv({ Limits, MOCK_SEARCH: null, CONNECT_KEY: 'right' }), get = (p) => worker.fetch(new Request('https://flux.app/api/' + p), env), real = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { u = String(u); if (u.endsWith('/token')) { assert.ok(u.startsWith('https://www.firecrawl.dev/')); return Response.json({ access_token: 'fco', refresh_token: 'fcr', expires_in: 3600 }); } return Response.json({ client_id: 'c' }); };
+  try {
+    const to = new URL((await get('connect?key=right&to=firecrawl')).headers.get('location')); assert.equal(to.host, 'www.firecrawl.dev'); assert.equal(to.searchParams.get('resource'), 'https://api.firecrawl.dev/');
+    assert.equal((await get('connected?code=1&state=' + to.searchParams.get('state'))).status, 200); assert.ok(env.store.has('login:firecrawl')); assert.ok(!env.store.has('login:apify'));
   } finally { globalThis.fetch = real; }
 });
 test('The detail that sets a piece apart stays in the short name', () => {

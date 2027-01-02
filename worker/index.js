@@ -41,7 +41,7 @@ export class Limits {
     if (op === 'save') { await this.s.put('login:' + id, data); return json({ ok: true }); }
     if (op === 'load') { const v = await this.s.get('login:' + id); if (keys === 'once') await this.s.delete('login:' + id); return json({ data: v ?? null }); }
     // One at a time, because a refresh code may only work once.
-    if (op === 'token') { this.busy = (this.busy ?? Promise.resolve()).then(() => freshLogin(this.s)).catch(() => null); return json({ token: await this.busy }); }
+    if (op === 'token') { this.busy = (this.busy ?? Promise.resolve()).then(() => freshLogin(this.s, id)).catch(() => null); return json({ token: await this.busy }); }
     return json({}, 400);
   }
   async alarm() {
@@ -209,6 +209,35 @@ async function catalog(request, { query, image, max }) {
 
 const token = async (env) => env.APIFY_TOKEN || (await limits(env, { op: 'token' })).token;
 // One stuck search must not hold up the rest, so each one gets a short time and then we go on without it.
+const fireToken = async (env) => env.FIRECRAWL_TOKEN || (await limits(env, { op: 'token', id: 'firecrawl' })).token;
+// Firecrawl's free plan gives 1,000 credits a month. flux stops before that, so nothing is ever charged.
+async function fireBudget(env, request, cost) {
+  const day = new Date().toISOString().slice(0, 10);
+  return (await limits(env, { op: 'take', keys: [
+    { name: `fire:${day.slice(0, 7)}`, cost, max: +(env.FIRE_PER_MONTH || 900), kind: 'app' },
+    { name: `fire:${day}:app`, cost, max: +(env.FIRE_PER_DAY || 240), kind: 'app' },
+    { name: `fire:${day}:${await visitor(request)}`, cost, max: +(env.FIRE_PER_PERSON || 160), kind: 'me' },
+  ] })).ok;
+}
+async function fire(key, provider, capability, options) {
+  const r = await fetch('https://api.firecrawl.dev/v2/scrape', { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ alexandria: { provider, capability, options } }), signal: AbortSignal.timeout(20000) });
+  const d = await r.json().catch(() => ({})), a = d.data?.alexandria?.[0];
+  if (!r.ok || !a || a.error) { console.error('firecrawl', capability, r.status, a?.error?.code ?? d.code ?? ''); throw new Error('firecrawl ' + r.status); }
+  return a.data?.products ?? [];
+}
+export const fireTikTok = (rows) => (rows ?? []).filter((m) => m.seo_url?.canonical_url && m.product_price_info?.currency_name === 'USD').map((m) => site('TikTok Shop', 'Found on TikTok Shop just now. Check the size there', { name: m.title, more: { url: m.seo_url.canonical_url, image: m.image?.url_list?.[0], price: parseFloat(m.product_price_info.sale_price_decimal) || null, was: null, listed: true } }));
+// Aerie is sold on American Eagle's site, so the brand says which one it is.
+const home = (d) => String(d).replace(/^aerie\.com$/, 'ae.com').split('.').slice(-2).join('.');
+export const fireStores = (rows, shops = []) => (rows ?? []).map((m) => {
+  const good = (m.offers ?? []).filter((o) => o.url && o.price?.currency === 'USD' && o.price.price > 0 && o.condition !== 'used' && o.availability !== 'OutOfStock');
+  const o = good.find((x) => shops.some((s) => home(s.d) === home(x.domain))) ?? (shops.length ? null : good[0]); if (!o) return null;
+  const aerie = /aerie|offline/i.test(`${m.title} ${(m.brands ?? []).map((b) => b.name)}`);
+  const shop = home(o.domain) === 'ae.com' ? (aerie ? 'Aerie' : 'American Eagle') : shops.find((s) => home(s.d) === home(o.domain))?.n ?? clean(o.domain, 60), pic = (m.images ?? []).find((i) => i.is_main_image) ?? m.images?.[0];
+  return site(shop, 'In stock at this store today. Check your size there', { name: m.title, more: { url: o.url, image: pic?.url, price: o.price.price, was: o.price.compare_at_price > o.price.price ? o.price.compare_at_price : null, listed: true } });
+}).filter(Boolean);
+// Matches the cut-out inside the favorite stores. With no favorites it looks across every store.
+const byPhoto = async (key, shops, words, { image, men, max }) => fireStores(await fire(key, 'channel3', 'products/search', { query: words, ...(image && { base64_image: image.slice(image.indexOf(',') + 1) }), ...(shops.length && { website_ids: [...new Set(shops.map((s) => s.d.replace(/^aerie\.com$/, 'ae.com')))].join(',') }), ...(max && { max_price: max }), gender: men ? 'male' : 'female', country: 'US', limit: 14 }), shops);
+
 async function runActor(key, actor, input, cap, wait = 25) {
   const u = `https://api.apify.com/v2/acts/${actor}/run-sync-get-dataset-items?timeout=${wait}&maxTotalChargeUsd=${cap}`;
   const r = await fetch(u, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(input), signal: AbortSignal.timeout(wait * 1000 + 2000) });
@@ -244,14 +273,16 @@ async function lens(request, env, key, image) {
   finally { await limits(env, { op: 'drop', id }); }
 }
 // The photo search often finds the original, which can cost a lot. The dupe shops are searched by words at the same time.
-async function wider(request, env, key, { pass, q, words, image, alt, other }) {
+async function wider(request, env, key, { pass, q, words, image, alt, other, quick }) {
+  const tiktok = () => runActor(key, 'deepmine~tiktok-shop-search-pro', { queries: [words], maxResultsPerQuery: 8, region: 'US' }, 0.01).then(fromTikTok);
   const jobs = [
-    runActor(key, 'deepmine~tiktok-shop-search-pro', { queries: [words], maxResultsPerQuery: 8, region: 'US' }, 0.01).then(fromTikTok),
+    quick ? quick().then((l) => (l.length || !key ? l : tiktok())).catch((e) => { if (key) return tiktok(); throw e; }) : tiktok(),
+    ...(key ? [
     runActor(key, 'apt_marble~amazon-search-results-scraper', { keywords: [words], maxResultsPerKeyword: 6, excludeSponsored: true, marketplace: 'us' }, 0.01).then(fromAmazon),
-    runActor(key, 'clearpath~shein-product-scraper', { searchTerms: [words], maxItemsPerSearch: 4, site: 'us' }, 0.03).then(fromShein),
+    runActor(key, 'clearpath~shein-product-scraper', { searchTerms: [words], maxItemsPerSearch: 4, site: 'us' }, 0.03).then(fromShein)] : []),
     ...(pass === 'wide' ? [] : [catalog(request, q), ...(image ? [] : other())]),
   ];
-  if (image) {
+  if (image && key) {
     // Shopify's own photo match often finds the original, so it goes first.
     if (pass !== 'wide') jobs.unshift(catalog(request, { ...q, ...(alt && { query: alt }), image }));
     const seen = lens(request, env, key, image);
@@ -384,24 +415,28 @@ async function search(request, env) {
   if (b.image && !okImage(b.image)) return fail('bad_photo', 'That photo could not be opened.');
   // Three passes. 'free' answers in seconds, 'wide' adds the paid searches, 'stores' asks favorite shops by name. No pass means free and wide together.
   const pass = ['free', 'wide', 'stores'].includes(b.pass) ? b.pass : b.deep === true ? 'stores' : '', stores = pass === 'stores', later = stores || pass === 'wide', max = +b.max > 0 && +b.max < 1e5 ? +b.max : 0, name = clean(b.name, 50);
-  const key = env.MOCK_SEARCH || pass === 'free' ? null : await token(env).catch(() => null);
-  if (later && !key) return fail('not_connected', 'The wider search is not connected yet.', 503);
+  const [key, hot] = env.MOCK_SEARCH || pass === 'free' ? [] : await Promise.all([token(env).catch(() => null), later ? fireToken(env).catch(() => null) : null]);
+  if (later && !key && !hot) return fail('not_connected', 'The wider search is not connected yet.', 503);
   const liked = shopsToAsk(b.shops, `${name} ${asked}`), byName = liked.filter((s) => !SHOPIFY.test(s.n)).slice(0, 2);
-  if (stores && !byName.length) return json({ query: asked, short: '', alt: '', wide: true, results: [], best: {}, dead: 0 });
+  if (stores && !hot && !byName.length) return json({ query: asked, short: '', alt: '', wide: true, results: [], best: {}, dead: 0 });
   // A later pass belongs to a search that was already counted.
   const no = later ? null : await spend(env, request, 'shops'); if (no) return no;
   // When the paid searches run out, the free search still answers.
-  const paid = !!key && !(await spend(env, request, 'search'));
-  if (later && !paid) return fail('limit_app', 'The wider searches are used up for now.', 429);
+  // Firecrawl goes first. Apify is the backup for favorite stores, and still does Shein, Amazon and the Google photo search.
+  const fired = !!hot && await fireBudget(env, request, stores ? 7 : 1), paid = !!key && !(stores && fired) && !(await spend(env, request, 'search'));
+  if (later && !paid && !fired) return fail('limit_app', 'The wider searches are used up for now.', 429);
   let list, alt = clean(b.alt, 100), query = asked, short = clean(b.short, 60);
   try {
     if (b.look === true && b.image) { const c = await closer(env, request, name, b.image, okImage(b.flip) ? b.flip : null); if (c) ({ query, short, alt } = c); }
     const q = { query: `${who} ${query}`.trim(), max }, words = `${who} ${short || query}`, other = () => (alt ? [catalog(request, { ...q, query: `${who} ${alt}` })] : []);
     if (env.MOCK_SEARCH) list = await env.MOCK_SEARCH({ query, image: !!b.image });
-    else if (stores) list = await favorites(key, byName, short || query);
+    else if (stores) {
+      list = fired ? await byPhoto(hot, liked.filter((s) => s.d).slice(0, 20), words, { image: b.image, men: b.gender === 'men', max }).catch(() => []) : [];
+      if (!list.length && key && byName.length && (paid || !(await spend(env, request, 'search')))) list = await favorites(key, byName, short || query).catch((e) => { if (fired) return []; throw e; });
+    }
     else {
       const near = liked.filter((s) => SHOPIFY.test(s.n)).slice(0, 1).map((s) => catalog(request, { ...q, query: `${s.n} ${name || short || query}` }).then((l) => l.filter((i) => i.shop.toLowerCase().includes(s.n.toLowerCase())).slice(0, 4)));
-      const main = paid ? wider(request, env, key, { pass, q, words, image: b.image, alt: alt && `${who} ${alt}`, other }) : Promise.allSettled([catalog(request, q), ...other(), ...(b.image ? [catalog(request, { ...q, ...(alt && { query: `${who} ${alt}` }), image: b.image })] : [])]).then(mix);
+      const main = paid || fired ? wider(request, env, paid ? key : null, { quick: fired && (() => fire(hot, 'scrapecreators', 'tiktok/shop-search', { query: words, region: 'US' }).then((l) => fireTikTok(l).slice(0, 8))), pass, q, words, image: b.image, alt: alt && `${who} ${alt}`, other }) : Promise.allSettled([catalog(request, q), ...other(), ...(b.image ? [catalog(request, { ...q, ...(alt && { query: `${who} ${alt}` }), image: b.image })] : [])]).then(mix);
       list = mix(await Promise.allSettled([...(pass === 'wide' ? [] : near), main]));
     }
   } catch { return fail('search_down', 'The shop search did not answer. Please try again.', 502); }
@@ -418,7 +453,7 @@ async function search(request, env) {
   const judged = b.image && !env.MOCK_SEARCH ? await judge(env, request, name || query, b.image, list) : list, links = await Promise.all(open);
   const keep = judged.map((j) => { const c = links[list.findIndex((i) => i.url === j.url)]; return c && { ...c, ...(j.like != null && { like: j.like }) }; }).filter(Boolean);
   const checked = byLook(keep).slice(0, 14).map(({ listed, fresh, skip, photo: _, ...i }) => ({ ...i, sale: saleAdvice(i) }));
-  return json({ query, short, alt, wide: paid, results: checked, best: pickBest(checked), dead: tried - links.filter(Boolean).length });
+  return json({ query, short, alt, wide: paid || fired, results: checked, best: pickBest(checked), dead: tried - links.filter(Boolean).length });
 }
 
 const photo = (s) => (s ? (s.startsWith('//') ? 'https:' : '') + s + (s.includes('?') ? '&' : '?') + 'width=500' : null);
@@ -471,7 +506,7 @@ export default {
       const c = at.match(/^\/crop\/([0-9a-f-]{36})$/);
       if (c) return await crop(c[1], env);
       if (at === '/api/feed') return await feed(request);
-      if (at === '/api/status') return json({ deep: !!(await token(env).catch(() => null)) });
+      if (at === '/api/status') return json({ deep: (await Promise.all([token(env).catch(() => null), fireToken(env).catch(() => null)])).some(Boolean) });
       if (at === '/api/connect') return await startLogin(u, env, (x) => limits(env, x));
       if (at === '/api/connected') return await finishLogin(u, (x) => limits(env, x));
       if (at.startsWith('/api/')) {

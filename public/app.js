@@ -160,7 +160,7 @@ const pages = {
   },
   about() {
     const s = [['What flux does', 'Show flux a screenshot, take a picture, or describe something. It names each piece, searches shops for similar items, and checks prices and stock where the store allows it. You buy on the store\'s own page. flux never takes your payment.'],
-      ['Your photo', 'Your photo goes to an AI on Cloudflare that names the clothes. A cut-out of each piece goes to Shopify\'s product search. When the wider search is on, the cut-out also goes to Google image search through a service called Apify, and the search words go to TikTok Shop, Shein, Amazon and Google Shopping. flux deletes its copy of the cut-out when that search ends, or after about 5 minutes at most. flux does not keep your photo on a server. Your searches and their photos are saved on this phone so you can go back to them, and you can delete them in History. Other people can be in a photo, so ask before you take one of someone.'],
+      ['Your photo', 'Your photo goes to an AI on Cloudflare that names the clothes. A cut-out of each piece goes to Shopify\'s product search. When the wider search is on, the cut-out also goes to Google image search through a service called Apify, and the search words go to TikTok Shop, Shein, Amazon and Google Shopping. The cut-out can also go to a service called Firecrawl, which looks for it in your favorite stores through Channel3. Some store links open through Channel3 first. flux deletes its copy of the cut-out when that search ends, or after about 5 minutes at most. flux does not keep your photo on a server. Your searches and their photos are saved on this phone so you can go back to them, and you can delete them in History. Other people can be in a photo, so ask before you take one of someone.'],
       ['Your details', 'Your size, favorite shops, bag and address stay on this phone. Your size and favorite shops go with each search so flux can check stock and look there first. Your address goes to a store only if you turn that on and tap Check out. To keep daily limits fair, flux keeps a scrambled code made from your internet address, and clears old ones.'],
       ['How flux makes money', 'Today it makes none. Later, a store may pay flux a small commission when you buy through a link. If that starts, flux will say so next to those links.'],
       ['Mistakes', 'AI gets things wrong. Matches are similar items unless you confirm them yourself, so check the photos, price and size at the store. Store names and logos belong to their owners, and flux is not run by them.']];
@@ -324,10 +324,11 @@ function arrive(t, d) {
 // Costs a little each time, so it runs only for a piece that is on the screen.
 async function widen(t) {
   if (!deepOn || !t || t.state !== 'done' || t.widened || t.more) return; t.widened = true; t.more = 'Google, TikTok Shop, Shein and Amazon'; const show = () => (showsNow(t) ? (location.hash === '#chat' ? chatLook(true) : quiet()) : 0); show();
-  try { arrive(t, await ask(t, 'wide')); t.data.wide = true; } catch (e) { t.data.wide = false; if (e.net) t.widened = false; }
-  if (t.crop && t.data.wide && me.shops.length && ![...t.data.results, ...(t.pending || [])].some((i) => i.like >= 9)) {
-    t.more = 'your favorite stores'; show(); try { arrive(t, await ask(t, 'stores')); } catch { /* keep what we have */ }
-  }
+  // Both run at once, and each one adds its matches as soon as it has them.
+  const left = new Set(['Google, TikTok Shop, Shein and Amazon']), end = (w) => { left.delete(w); t.more = [...left].join(' and '); show(); };
+  const named = async (w) => { left.add(w); t.more = 'TikTok Shop, Shein, Amazon and ' + w; show(); try { arrive(t, await ask(t, 'stores')); } catch { /* keep what we have */ } end(w); };
+  const wide = async () => { try { arrive(t, await ask(t, 'wide')); t.data.wide = true; } catch (e) { t.data.wide = false; if (e.net) t.widened = false; } end('Google, TikTok Shop, Shein and Amazon'); };
+  await Promise.all([wide(), ...(t.crop && !t.data.results.some((i) => i.like >= 9) ? [named(me.shops.length ? 'your favorite stores' : 'more stores')] : [])]);
   t.more = ''; note(t, []); show();
 }
 const quiet = () => { const y = scrollY; if ($('dialog')) return; redraw('results'); scrollTo(0, y); };
